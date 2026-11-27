@@ -266,7 +266,10 @@ async function findDefaultUserInstructionFile(
     return undefined;
   }
 
-  const filePath = join(resolveUserHomeDir(env), ".zcode", "AGENTS.md");
+  // 修复原因：桌面通过 ZCODE_HOME 装配隔离工具根，继续使用真实 home 会混入官方指令。
+  // 必须与 App 的 getAgentUserInstructionsFilePath 一致，显式目录缺文件时不跨目录回退。
+  const zcodeHome = env.ZCODE_HOME?.trim() || join(resolveUserHomeDir(env), ".zcode");
+  const filePath = join(zcodeHome, "AGENTS.md");
   if (await isInstructionFileCandidate(filePath)) {
     return { filePath, fileName: "AGENTS.md" };
   }

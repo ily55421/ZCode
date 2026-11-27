@@ -9,6 +9,7 @@ import type {
 } from "@zcode/shared";
 import {
   BUILTIN_MODEL_PROVIDER_IDS,
+  ZCODE_OFFICIAL_ACCOUNT_ENABLED,
   isStartPlanModelProviderId,
   resolveModelProviderFamilySpecByProviderId,
   resolveProviderFamilyDomainFromOAuthProvider,
@@ -98,13 +99,15 @@ export function useModelProviderNavigation({
 
   const codingPlanItems = useMemo(
     () =>
-      CODING_PLAN_PROVIDER_SPECS.filter((spec) =>
-        shouldShowCodingPlanForProviderFamilyDomain(
-          spec.oauthProviderId,
-          // Bug 原因：国内无关联账号家族为空，Start 走“全部显示”分支，出现两个 Start 入口。
-          isStartPlanModelProviderId(spec.id) ? startPlanFamilyDomain : providerFamilyDomain,
-          availableFamilies,
-        ),
+      CODING_PLAN_PROVIDER_SPECS.filter(
+        (spec) =>
+          ZCODE_OFFICIAL_ACCOUNT_ENABLED &&
+          shouldShowCodingPlanForProviderFamilyDomain(
+            spec.oauthProviderId,
+            // Bug 原因：国内无关联账号家族为空，Start 走“全部显示”分支，出现两个 Start 入口。
+            isStartPlanModelProviderId(spec.id) ? startPlanFamilyDomain : providerFamilyDomain,
+            availableFamilies,
+          ),
       ).map((spec) => {
         const provider = modelProviders.find((item) => item.providerId === spec.id) ?? null;
         const accountEntitled = entitledAccountProviderIds.has(spec.id);
@@ -237,7 +240,8 @@ export function useModelProviderNavigation({
       },
     ];
 
-    return groups;
+    // 官方套餐依赖其账号体系；独立发行版只提供 Personal Provider/API Key 模板。
+    return groups.filter((group) => ZCODE_OFFICIAL_ACCOUNT_ENABLED || group.id === "custom");
   }, [
     customProviders,
     codingPlanItems,
@@ -246,7 +250,6 @@ export function useModelProviderNavigation({
     // 语言切换时 provider/权益引用可能不变，必须依赖 intl 才能刷新旧 locale 的文案。
     intl,
     connectionSelections,
-    pendingConnectionSelections,
     presetProviders,
     modelProviders,
   ]);

@@ -102,6 +102,22 @@ Electron 用例不声称覆盖这些微观竞态。AUTH-06 保持 pending，Pro 
 - 如果不触发模型请求，manifest 必须显式声明 `providerRequestPolicy: "none"`。
 - 如果通过 WDIO seed 写入本地配置，文档必须写明 seed 文件和需要验证的清理边界。
 
+## zcodex 本地免登录验收
+
+本分支桌面构建以 [zcodex 规格](../desktop/zcodex-coexistence.md) 为准，关闭官方账号能力；上游 OAuth 专项保留作上游合同记录，不作为本发行版的登录要求。
+
+| 编号   | 设置、操作与断言                                                                          | 当前证据                                                                                                                                              |
+| ------ | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ZCX-01 | 隔离用户目录、空凭据和无模型配置冷启动；进入可操作工作区，没有 OAuth 登录页               | 2026-11-27 Windows 打包产物通过；`Temp/out/zcodex-packaged-smoke-1/report.json`，截图 `01-cold-start.png`                                             |
+| ZCX-02 | 打开侧栏菜单；展示 zcodex，没有官方登录、退出和账号套餐入口                               | 2026-11-27 侧栏与登录/退出断言通过；同目录截图 `02-sidebar-menu.png`                                                                                  |
+| ZCX-03 | 打开模型供应商设置；可添加 Personal Provider/API Key，没有 Start/Coding/Team Plan 项      | 2026-11-27 创建自定义 Provider、填写本地地址与合成 Key、套餐导航检查通过；截图 `03-custom-provider.png`                                               |
+| ZCX-04 | 触发本地登录请求、失效 JWT 广播和过期重启标记后重启；仍可进入工作区，登录请求转到模型设置 | 2026-11-27 经真实状态入口与 Host 广播 RPC 通过；完整重启后标记已消费、账号为空、Provider 地址与 Key 保留；截图 `04-invalid-jwt.png`、`05-restart.png` |
+| ZCX-05 | 检查打包产物的可执行文件、appId、协议与实际数据路径；不写官方业务数据和安装记录           | 2026-11-27 `report.json` 与 `metadata.json` 通过；官方协议/菜单/设置/凭据/指令前后相同，本发行版测试注册项已还原；未做双安装/卸载                     |
+
+这些场景不调用模型、不请求真实账号、不写官方凭据；运行时验证必须使用独立测试根。记录实际验证结果后才将证据改为通过。
+
+本轮使用正式 `production` 风味的 `packages/desktop/dist-zcodex/win-unpacked/zcodex.exe`，由 Chromium CDP 连接实际页面；没有开启生产包的测试 store bridge。验收脚本、两次启动日志、截图和检查日志保留在 `Temp/out/zcodex-packaged-smoke-1/`。安装包为 `zcodex-4.0.0-win-x64.exe`；这份证据不代表系统级双安装/卸载、真实模型推理、真实 OAuth 或套餐服务已验收。
+
 ## 默认启动凭据合同
 
 普通、本地 Personal Provider、远程回放以及未知 spec 默认向隔离 HOME 的

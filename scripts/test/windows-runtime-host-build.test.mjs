@@ -3,19 +3,39 @@ import { test } from "node:test";
 import { resolveRuntimeHostBuild, verifyRuntimeHostPe } from "../build-windows-runtime-host.mjs";
 
 test("Windows builds both supported architectures with the matching MSVC target", () => {
-  assert.deepEqual(resolveRuntimeHostBuild("x64", "win32").configureArgs, [
+  assert.deepEqual(resolveRuntimeHostBuild("x64", "win32", undefined, "").configureArgs, [
     "-G",
     "Visual Studio 17 2022",
     "-A",
     "x64",
   ]);
-  assert.deepEqual(resolveRuntimeHostBuild("arm64", "win32").configureArgs, [
+  assert.deepEqual(resolveRuntimeHostBuild("arm64", "win32", undefined, " ").configureArgs, [
     "-G",
     "Visual Studio 17 2022",
     "-A",
     "ARM64",
   ]);
   assert.throws(() => resolveRuntimeHostBuild("ia32", "win32"), /architecture/);
+});
+test("显式选择 VS 2026 时保留目标架构，跨平台构建不使用 Windows 生成器", () => {
+  for (const [arch, target] of [
+    ["x64", "x64"],
+    ["arm64", "ARM64"],
+  ]) {
+    assert.deepEqual(
+      resolveRuntimeHostBuild(arch, "win32", undefined, " Visual Studio 18 2026 ").configureArgs,
+      ["-G", "Visual Studio 18 2026", "-A", target],
+    );
+  }
+  assert.equal(
+    resolveRuntimeHostBuild(
+      "x64",
+      "linux",
+      undefined,
+      "Visual Studio 18 2026",
+    ).configureArgs.includes("-G"),
+    false,
+  );
 });
 test("cross builds explicitly select a Windows compiler", () => {
   assert.ok(

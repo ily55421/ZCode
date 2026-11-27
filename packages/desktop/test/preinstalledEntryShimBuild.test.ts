@@ -53,6 +53,8 @@ const value = (name) => args[args.indexOf(name) + 1];
 const building = args.includes("--build");
 await appendFile(process.env.SHIM_BUILD_EVENTS, building ? "build\\n" : "configure\\n");
 if (!building) {
+  if (process.env.SHIM_EXPECTED_GENERATOR && value("-G") !== process.env.SHIM_EXPECTED_GENERATOR)
+    throw new Error("unexpected CMake generator: " + value("-G"));
   await mkdir(value("-B"), { recursive: true });
   await writeFile(join(value("-B"), "fixture.json"), JSON.stringify({
     source: value("-S"), arch: value("-A"),
@@ -91,6 +93,7 @@ if (!building) {
       env: {
         ...process.env,
         CMAKE: command,
+        CMAKE_GENERATOR: "",
         ZCODE_TARGET_ARCH: "x64",
         SHIM_BUILD_EVENTS: events,
         SHIM_BUILD_CHILD_PID: childPid,
@@ -103,6 +106,19 @@ if (!building) {
 }
 
 describe("preinstalled entry shim build lifecycle", () => {
+  it("将显式 VS 2026 生成器传入编译进程，空白值回退到默认值", async () => {
+    const f = await fixture();
+    await f.run([], {
+      CMAKE_GENERATOR: " Visual Studio 18 2026 ",
+      SHIM_EXPECTED_GENERATOR: "Visual Studio 18 2026",
+    });
+    await f.run([], {
+      CMAKE_GENERATOR: " ",
+      SHIM_EXPECTED_GENERATOR: "Visual Studio 17 2022",
+    });
+    expect(await f.counts()).toEqual(["configure", "build", "configure", "build"]);
+  });
+
   it("reuses matching source, architecture and binary without invoking CMake", async () => {
     const f = await fixture();
     await f.run(["--ensure"]);

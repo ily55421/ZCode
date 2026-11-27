@@ -40,7 +40,8 @@ export function resolveNativeWindowsBuildConfig({
   return {
     arch: normalizedArch,
     cmake: env.CMAKE?.trim() || "cmake",
-    generator: "Visual Studio 17 2022",
+    // 避免只安装新版 Visual Studio 的机器仍被固定的 2022 生成器阻断。
+    generator: env.CMAKE_GENERATOR?.trim() || "Visual Studio 17 2022",
     generatorArchitecture: normalizedArch === "arm64" ? "ARM64" : "x64",
     hostArch: normalizedHostArch,
     platform: normalizedPlatform,

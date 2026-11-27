@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { IServiceAccessor } from "@zcode/services";
+import { ZCODE_OFFICIAL_ACCOUNT_ENABLED } from "@zcode/shared";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { toast, dismissToast } from "@/components/ui/toast.js";
 import {
@@ -29,6 +30,7 @@ export function useAccountConnectionLossNotification(
     noticeRef.current = null;
   }, [intentKey]);
   useEffect(() => {
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED) return;
     const observer = createAccountConnectionRefreshObserver(async (event) => {
       let suggestion: Awaited<ReturnType<typeof prepareAccountConnectionSwitch>> = null;
       try {

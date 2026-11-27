@@ -25,10 +25,10 @@ describe("desktop product identity", () => {
   it("ZCODE_ENV=test 使用可与生产版并排安装的 Preview 身份", () => {
     expect(resolveDesktopProductIdentity({ ZCODE_ENV: "test" })).toEqual({
       flavor: "preview",
-      appId: "dev.zcode.app.preview",
-      productName: "ZCode Preview",
-      linuxExecutableName: "zcode-preview",
-      linuxPackageName: "zcode-preview",
+      appId: "dev.zcodex.app.preview",
+      productName: "zcodex Preview",
+      linuxExecutableName: "zcodex-preview",
+      linuxPackageName: "zcodex-preview",
       cuaHelperInstallVariant: "preview",
     });
   });
@@ -74,16 +74,16 @@ describe("desktop product identity", () => {
     expect(resolveDesktopArtifactSuffix({})).toBe("_TEST");
   });
 
-  it("ZCODE_ENV=production 完整保留正式包身份", () => {
+  it("ZCODE_ENV=production 使用独立的 zcodex 发行身份", () => {
     expect(resolveDesktopProductIdentity({ ZCODE_ENV: "production" })).toBe(
       desktopProductIdentities.production,
     );
     expect(desktopProductIdentities.production).toEqual({
       flavor: "production",
-      appId: "dev.zcode.app",
-      productName: "ZCode",
-      linuxExecutableName: "zcode",
-      linuxPackageName: "zcode",
+      appId: "dev.zcodex.app",
+      productName: "zcodex",
+      linuxExecutableName: "zcodex",
+      linuxPackageName: "zcodex",
       cuaHelperInstallVariant: null,
     });
   });
@@ -113,6 +113,18 @@ describe("desktop product identity", () => {
   });
 
   it("开发态继续使用独立 AUMID，避免污染打包版 Shell 身份", () => {
-    expect(resolveWindowsAppUserModelId({}, { isPackaged: false })).toBe("cn.aminer.zcode");
+    expect(resolveWindowsAppUserModelId({}, { isPackaged: false })).toBe("dev.zcodex.app.dev");
+  });
+
+  it("所有分支身份均不占用官方安装与 Shell 标识", () => {
+    for (const identity of Object.values(desktopProductIdentities)) {
+      expect(identity.appId).not.toMatch(/^dev\.zcode\.app(?:\.|$)/);
+      expect(identity.productName).toMatch(/^zcodex(?: |$)/);
+      expect(identity.linuxExecutableName).not.toBe("zcode");
+      expect(identity.linuxPackageName).not.toBe("zcode");
+    }
+    expect(desktopProductIdentities.production.appId).not.toBe(
+      desktopProductIdentities.preview.appId,
+    );
   });
 });

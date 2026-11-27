@@ -68,20 +68,22 @@ export function getCredentialsFilePath(): string {
 }
 
 /**
- * Agent 侧用户级默认指令（个性化）文件的 home 解析。
- * 必须与 CLI adapter（apps/zcode-cli/packages/adapters/src/context/index.ts 的
- * resolveUserHomeDir）保持完全一致：只认 HOME/USERPROFILE。不能改用
- * ZCODE_DATA_BASE_DIR（CLI 读该文件时忽略它）或 ZCODE_DESKTOP_HOME_DIR
- * （agent 子进程不认），否则 App 写的文件和 Agent 读的文件会分叉。
+ * Agent 侧用户级默认指令的兼容 home 解析。
+ * 必须与 CLI adapter 的 resolveUserHomeDir 保持一致；仅在未装配
+ * ZCODE_HOME 时使用 HOME/USERPROFILE，再回退系统 home。
  */
 export function resolveAgentUserInstructionsHomeDir(env: NodeJS.ProcessEnv = process.env): string {
   const envHome = env.HOME?.trim() || env.USERPROFILE?.trim();
   return envHome && envHome.length > 0 ? envHome : homedir();
 }
 
-/** `{home}/.zcode/AGENTS.md`：用户自定义指令（个性化）的唯一事实源文件。 */
+/** `{ZCODE_HOME}/AGENTS.md`；未装配工具根时兼容 `{home}/.zcode/AGENTS.md`。 */
 export function getAgentUserInstructionsFilePath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(resolveAgentUserInstructionsHomeDir(env), ".zcode", "AGENTS.md");
+  // 修复原因：桌面已下发隔离的 ZCODE_HOME，仍拼真实 home 会读写官方版本的用户指令。
+  // 与 CLI 共用同一目录合同，显式工具根缺文件时也不回读官方目录。
+  const zcodeHome =
+    env.ZCODE_HOME?.trim() || join(resolveAgentUserInstructionsHomeDir(env), ".zcode");
+  return join(zcodeHome, "AGENTS.md");
 }
 
 function readEnvValue(env: Record<string, string | undefined>, key: string): string | undefined {

@@ -1,15 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { resolveBootstrapSettingsFile } from "./desktopDataBaseDirBootstrap.js";
 
 interface ChromiumHardwareAccelerationApp {
   disableHardwareAcceleration(): void;
 }
 
-export function resolveChromiumHardwareAccelerationSettingsFile(
-  homePath: string = homedir(),
-): string {
-  return join(homePath, ".zcode", "v2", "setting.json");
+export function resolveChromiumHardwareAccelerationSettingsFile(homePath?: string): string {
+  return resolveBootstrapSettingsFile(homePath);
 }
 
 export function extractBootstrapChromiumHardwareAccelerationEnabled(rawValue: unknown): boolean {

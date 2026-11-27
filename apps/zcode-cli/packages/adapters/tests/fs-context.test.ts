@@ -962,11 +962,58 @@ describe("Node file and context adapters", () => {
     }
   });
 
+  it("isolates user instructions with ZCODE_HOME without falling back to the official home", async () => {
+    const home = await mkdtemp(join(tmpdir(), "zcode-context-isolated-"));
+    const workspace = join(home, "workspace");
+    const zcodeHome = join(home, "zcodex profile", ".zcode");
+    const adapter = createNodeContextSourceAdapter({
+      env: { HOME: home, ZCODE_HOME: ` ${zcodeHome} ` },
+    });
+
+    try {
+      await mkdir(workspace, { recursive: true });
+      await mkdir(join(workspace, ".git"));
+      await mkdir(join(home, ".zcode"));
+      await mkdir(zcodeHome, { recursive: true });
+      await writeFile(join(home, ".zcode", "AGENTS.md"), "official instructions");
+      await writeFile(join(zcodeHome, "AGENTS.md"), "isolated instructions");
+      await writeFile(join(workspace, "AGENTS.md"), "project instructions");
+      const request = {
+        workingDirectory: workspace,
+        userInstructions: { workingDirectory: workspace },
+      };
+
+      const snapshot = await adapter.resolveContextSources(request);
+      expect(snapshot.userInstructions?.content).toBe(
+        "isolated instructions\n\nproject instructions",
+      );
+      expect(snapshot.userInstructions?.sources?.map((source) => source.filePath)).toEqual([
+        join(zcodeHome, "AGENTS.md"),
+        join(workspace, "AGENTS.md"),
+      ]);
+
+      const customPriority = await adapter.resolveContextSources({
+        ...request,
+        userInstructions: { ...request.userInstructions, priorityFiles: ["CUSTOM.md"] },
+      });
+      expect(customPriority.userInstructions).toBeUndefined();
+
+      await rm(join(zcodeHome, "AGENTS.md"));
+      const withoutUserFile = await adapter.resolveContextSources(request);
+      expect(withoutUserFile.userInstructions?.content).toBe("project instructions");
+      expect(withoutUserFile.userInstructions?.sources).toHaveLength(1);
+      await rm(join(workspace, "AGENTS.md"));
+      expect((await adapter.resolveContextSources(request)).userInstructions).toBeUndefined();
+    } finally {
+      await rm(home, { force: true, recursive: true });
+    }
+  });
+
   it("uses USERPROFILE for default user instructions when HOME is absent", async () => {
     const home = await mkdtemp(join(tmpdir(), "zcode-context-userprofile-"));
     const workspace = join(home, "workspace");
     const adapter = createNodeContextSourceAdapter({
-      env: { USERPROFILE: home, SHELL: "/bin/zsh" },
+      env: { USERPROFILE: home, ZCODE_HOME: "  ", SHELL: "/bin/zsh" },
     });
 
     try {

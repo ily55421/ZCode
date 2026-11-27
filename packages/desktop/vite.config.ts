@@ -15,9 +15,11 @@ import { resolveDesktopProductFlavor } from "./scripts/desktop-product-identity.
 const { resolveBuildTimeConfig, createBuildTimeConfigDefines } = await import(
   pathToFileURL(resolve(__dirname, "../../scripts/build-time-config.mjs")).href
 );
-const buildTimeConfigDefines = createBuildTimeConfigDefines(
-  await resolveBuildTimeConfig(process.env),
-);
+// 与主进程使用同一更新策略，防止渲染层展示官方更新入口。
+const buildTimeConfigDefines = createBuildTimeConfigDefines({
+  ...(await resolveBuildTimeConfig(process.env)),
+  autoUpdateEnabled: false,
+});
 
 const buildMetadata = getBuildMetadata();
 const desktopRequire = createRequire(import.meta.url);
@@ -228,6 +230,8 @@ export default defineConfig(({ command, mode }) => {
       __ZCODE_ENV__: JSON.stringify(zcodeEnv),
       __ZCODE_PRODUCT_FLAVOR__: JSON.stringify(zcodeProductFlavor),
       ...buildTimeConfigDefines,
+      // 与 Main/Host 一致，独立发行版不挂载官方账号入口。
+      __ZCODE_OFFICIAL_ACCOUNT_ENABLED__: "false",
       __ZCODE_LOCAL_DEVELOPMENT_RUNTIME__: JSON.stringify(mode !== "production"),
       "import.meta.env.VITE_ZCODE_BASE_URL": JSON.stringify(zcodeEndpointOrigin),
       // 兼容旧 renderer 读取名；新代码统一读 VITE_ZCODE_BASE_URL。

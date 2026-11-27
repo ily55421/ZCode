@@ -22,6 +22,7 @@ import { LucideProvider, RefreshCw } from "lucide-react";
 import {
   APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
   DesktopCommandIds,
+  ZCODE_OFFICIAL_ACCOUNT_ENABLED,
   appRuntimePreferencesChangedBroadcastPayloadSchema,
 } from "@zcode/shared";
 import { TooltipProvider } from "@/components/ui/tooltip.js";
@@ -171,7 +172,7 @@ export function Root(props: RootProps) {
           <PlatformProvider platform={props.platform}>
             <StoreProvider
               broadcastService={props.services.broadcastService}
-              initialIsRestoringOAuthSession
+              initialIsRestoringOAuthSession={ZCODE_OFFICIAL_ACCOUNT_ENABLED}
             >
               <TabStoreProvider>
                 <ProjectDirectoryProvider isDesktop={props.isDesktop}>
@@ -299,7 +300,9 @@ function RootInner({
   });
   const [welcomeScreenOpenReason, setWelcomeScreenOpenReason] =
     useState<WelcomeScreenOpenReason | null>(() =>
-      consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
+      consumeZcodeJwtInvalidRestartMarker() && ZCODE_OFFICIAL_ACCOUNT_ENABLED
+        ? "session-expired"
+        : null,
     );
   const [providerFamilyDomainMigrationComplete, setProviderFamilyDomainMigrationComplete] =
     useState(false);
@@ -598,6 +601,7 @@ function RootInner({
   });
   const isWebRemoteControlRoot = Boolean(webRemoteControlWorkspaceSwitcher);
   const providerAvailabilityLoginEntryGuardEnabled =
+    ZCODE_OFFICIAL_ACCOUNT_ENABLED &&
     shouldEnableProviderAvailabilityLoginEntryGuard({
       isWebRemoteControlRoot,
     });
@@ -1264,10 +1268,14 @@ function RootInner({
     if (!loginEntryRequest) {
       return;
     }
-    // 登录入口已从模态弹窗收敛为 WelcomeScreen。
-    // provider 连接请求仍要先退出首次启动引导语义，避免连接完成后误创建默认 workspace。
+    // 免登录发行版复用本地设置导航，Provider 的连接请求不能重新挂载官方登录页。
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED) {
+      setPendingSettingsSectionIntent("modelProvider");
+      tabStoreApi.getState().openSettingsTab();
+      return;
+    }
     setWelcomeScreenOpenReason("provider-request");
-  }, [loginEntryRequest]);
+  }, [loginEntryRequest, tabStoreApi]);
 
   // 登录入口不依赖会话；保持引用稳定，避免草稿更新穿透侧栏 memo。
   const handleOpenLoginEntry = useCallback(() => {
@@ -1525,8 +1533,8 @@ function RootInner({
     onCreateTask: handleCreateTask,
     onOpenWorkspace: handleOpenWorkspace,
     allowOpenWorkspace,
-    onLogin: !user ? handleOpenLoginEntry : undefined,
-    onLogout: user ? handleLogout : undefined,
+    onLogin: ZCODE_OFFICIAL_ACCOUNT_ENABLED && !user ? handleOpenLoginEntry : undefined,
+    onLogout: ZCODE_OFFICIAL_ACCOUNT_ENABLED && user ? handleLogout : undefined,
     user,
   };
 
@@ -1549,7 +1557,7 @@ function RootInner({
     );
   }
 
-  if (welcomeScreenOpenReason) {
+  if (ZCODE_OFFICIAL_ACCOUNT_ENABLED && welcomeScreenOpenReason) {
     return (
       <RootShell>
         {rootModelSelectionErrorNode}

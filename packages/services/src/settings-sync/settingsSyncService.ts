@@ -31,6 +31,7 @@ import { updateJsonObjectFile } from "#src/fs/atomicFileUtils.js";
 import type { ISettingService } from "../setting/setting.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import { walkSkillMarkdownPaths } from "../skills/skillDiscoveryWalk.js";
+import { getAgentUserInstructionsFilePath } from "../paths.js";
 import type { ISettingsSyncService } from "./settingsSync.js";
 
 const log = createServiceLogger("settings-sync");
@@ -449,7 +450,8 @@ function getClaudeUserAgentsFileSourcePath(): string {
 }
 
 function getUserZcodeAgentsFilePath(): string {
-  return join(resolveUserHomeDir(), ".zcode", "AGENTS.md");
+  // 修复原因：导入目标必须和设置编辑、Agent 读取共用隔离路径，不能覆盖官方用户指令。
+  return getAgentUserInstructionsFilePath();
 }
 
 function resolveTargetRootForScope(

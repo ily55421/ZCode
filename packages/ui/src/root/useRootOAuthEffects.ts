@@ -6,7 +6,7 @@ import type {
   OAuthSessionCallbackResult,
   UserInfo,
 } from "@zcode/shared";
-import { ZCODE_JWT_INVALID_BROADCAST_CHANNEL } from "@zcode/shared";
+import { ZCODE_JWT_INVALID_BROADCAST_CHANNEL, ZCODE_OFFICIAL_ACCOUNT_ENABLED } from "@zcode/shared";
 import type { IServiceAccessor } from "@zcode/services";
 import { useAlertDialog } from "@/hooks/useAlertDialog.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
@@ -106,6 +106,12 @@ export function useRootOAuthEffects({
   const oauthLoginSuccessOwnerRef = useRef<"polling" | "deep-link" | null>(null);
 
   useEffect(() => {
+    // 原登录恢复会在空凭据或过期 JWT 时阻断工作区；zcodex 只保留真实的本地状态。
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED) {
+      setUser(null);
+      setIsRestoringOAuthSession(false);
+      return;
+    }
     let disposed = false;
     async function restoreOAuthSessionInBackground() {
       logger.info("[Root] 后台启动 OAuth 本地会话恢复");
@@ -189,6 +195,7 @@ export function useRootOAuthEffects({
   ]);
 
   useEffect(() => {
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED) return;
     let disposed = false;
     let promptPending = false;
     const disposable = services.broadcastService.onMessage((message) => {
@@ -220,10 +227,17 @@ export function useRootOAuthEffects({
       disposed = true;
       disposable.dispose();
     };
-  }, [intl, onReauthenticationRequired, requestAlert, services.broadcastService, setUser]);
+  }, [
+    intl,
+    onReauthenticationRequired,
+    requestAlert,
+    services.broadcastService,
+    services.oauthService,
+    setUser,
+  ]);
 
   useEffect(() => {
-    if (!oauthPollingActive) {
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED || !oauthPollingActive) {
       return;
     }
     oauthLoginSucceededRef.current = false;
@@ -302,6 +316,10 @@ export function useRootOAuthEffects({
   ]);
 
   useEffect(() => {
+    if (!ZCODE_OFFICIAL_ACCOUNT_ENABLED) {
+      platform.notifyRendererReady();
+      return;
+    }
     const disposeOAuth = platform.onOAuthCallback(async (url) => {
       try {
         const result = await services.oauthService.handleCallback(url);

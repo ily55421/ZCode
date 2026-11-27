@@ -15,9 +15,11 @@ const { resolveBuildTimeConfig, createBuildTimeConfigDefines } = await import(
   pathToFileURL(resolve(import.meta.dirname, "../../scripts/build-time-config.mjs")).href
 );
 // 构建期可选能力（ARMS、事件上报、自动更新），见 docs/desktop/build-time-optional-capabilities.md
-const buildTimeConfigDefines = createBuildTimeConfigDefines(
-  await resolveBuildTimeConfig(process.env),
-);
+// 分支不能接受官方安装包更新，否则会丢失独立身份并覆盖官方版本。
+const buildTimeConfigDefines = createBuildTimeConfigDefines({
+  ...(await resolveBuildTimeConfig(process.env)),
+  autoUpdateEnabled: false,
+});
 
 const buildMetadata = getBuildMetadata();
 
@@ -205,6 +207,8 @@ function createSharedDefines() {
     __ZCODE_ENV__: JSON.stringify(zcodeEnv),
     __ZCODE_PRODUCT_FLAVOR__: JSON.stringify(zcodeProductFlavor),
     ...buildTimeConfigDefines,
+    // zcodex 使用本地 Provider，不接入官方账号体系。
+    __ZCODE_OFFICIAL_ACCOUNT_ENABLED__: "false",
     // Computer Use Helper build identity — helperInstaller 读它决定下载哪个 Helper bundle。
     // 缺失时 installer 抛 "Packaged ZCode is missing its embedded Computer Use Helper build identity"。
     // CI 构建时通过 ZCODE_CUA_HELPER_BUILD_ID env 注入；dev 为空串走兜底（dev helper 不走下载）。

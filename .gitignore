@@ -78,3 +78,10 @@ __pycache__/
 
 # CR-01：afterPack 生成的 NSIS helper define，按架构命名，不得入库
 packages/desktop/build/generated/
+
+# 本机构建与验收产物：Temp/{cache,out,scripts,tests} 由 workspace-file-guard 规范指定为
+# 项目级倾倒目录（electron-builder 缓存、安装包 smoke 证据、日志），不是源码。
+Temp/
+# 本地工具状态（命令计时、skill 学习队列），按机器变化，不入库。
+.knowstack/
+.agents/skills/.skill-learning/
