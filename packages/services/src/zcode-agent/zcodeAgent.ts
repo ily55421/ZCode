@@ -26,7 +26,13 @@ import type {
 import type { RemoteConversationTelemetryEvent } from "@zcode/shared/conversation-telemetry";
 import type { Event, IDisposable } from "@zcode/rpc";
 import { ServiceChannels } from "@zcode/shared";
-import type { AppUsageRange, AppUsageSnapshot, ZCodeTaskTokenUsageResult } from "@zcode/shared";
+import type {
+  AppUsageRequest,
+  AppUsageDetailsRequest,
+  AppUsageDetailsResult,
+  AppUsageSnapshot,
+  ZCodeTaskTokenUsageResult,
+} from "@zcode/shared";
 import type { DynamicWorkflowMode } from "@zcode/shared";
 import type { ZCodeAutomation, ZCodeAutomationRun } from "@zcode/shared";
 import type {
@@ -303,10 +309,7 @@ export interface ZCodeAgentListSessionSubagentsParams extends ZCodeAgentSessionT
   remoteSessionId?: string;
 }
 
-export interface ZCodeAgentAppUsageParams {
-  range: AppUsageRange;
-  timeZone?: string;
-}
+export type ZCodeAgentAppUsageParams = AppUsageRequest;
 
 export interface ZCodeAgentTaskTokenUsageParams extends ZCodeAgentSessionTarget {}
 
@@ -730,6 +733,7 @@ export interface IZCodeAgentService {
     params: ZCodeAgentListSessionSubagentsParams,
   ): Promise<ZCodeSessionSubagentsResult>;
   getAppUsageStats(params: ZCodeAgentAppUsageParams): Promise<AppUsageSnapshot>;
+  getAppUsageDetails(params: AppUsageDetailsRequest): Promise<AppUsageDetailsResult>;
   previewSessionDeletion?(params: V4SessionDeletionParams): Promise<V4SessionDeletionPreview>;
   /** 批量预检：按 workspace 分组，每组整批一次 CLI 扫描；结果按 items 顺序逐项返回。 */
   previewSessionDeletions?(

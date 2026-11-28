@@ -1,5 +1,5 @@
-import { type ComponentProps, useCallback, useMemo } from "react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { type ComponentProps, useCallback, useMemo, useState } from "react";
+import { CartesianGrid, Line, LineChart, ReferenceDot, XAxis, YAxis } from "recharts";
 import type { AppUsageSnapshot } from "@zcode/shared";
 import {
   ChartContainer,
@@ -12,42 +12,30 @@ import {
   UsageEmptyState,
   formatCompactTokenUsage,
   formatDay,
+  formatFullDay,
   resolveModelLabel,
 } from "@/settings/usage-stats/usageStatsUiParts.js";
 import { getAppUsageModelChartColor } from "@/settings/usage-stats/appUsageChartPalette.js";
 
-// XAxis 首尾刻度以绘图区边界为中心向两侧延伸，原 8px margin 小于日期文本半宽，
-// SVG 会裁掉首尾文字；左右保留 24px 安全区，让桌面端与手机 Web 端都能完整显示短日期。
-export const APP_USAGE_TREND_CHART_MARGIN = {
-  top: 8,
-  right: 24,
-  left: 24,
-} as const;
-
+// 为首尾日期留出文本半宽；窄屏交由Recharts跳过重叠刻度。
+export const APP_USAGE_TREND_CHART_MARGIN = { top: 16, right: 24, left: 0 } as const;
+const MAX_TREND_MODELS = 6;
+const OTHER_IDENTITY = "other-models";
 type DailyModelChartRow = {
+  date: string;
   label: string;
   tooltipLabel: string;
   total: number;
 } & Record<string, number | string>;
-
-type ModelChartKey = {
-  modelId: string | null;
-  key: string;
-  color: string;
-  label: string;
-};
 type UsageIntl = ReturnType<typeof useZCodeIntl>["intl"];
 type ChartTooltipContentProps = ComponentProps<typeof ChartTooltipContent>;
 
 export function filterDailyModelTooltipPayload<T extends { value?: unknown }>(
   payload: readonly T[] | undefined,
 ): T[] {
-  // Recharts 的多序列 tooltip payload 会包含当天所有模型；
-  // 0 用量模型没有可见趋势点，继续展示会误导用户以为 hover 到了有效用量。
-  return (payload ?? []).filter((item) => {
-    const value = typeof item.value === "number" ? item.value : Number(item.value);
-    return Number.isFinite(value) && value > 0;
-  });
+  return (payload ?? []).filter(
+    (item) => Number.isFinite(Number(item.value)) && Number(item.value) > 0,
+  );
 }
 
 export function resolveDailyModelTooltipTokenParts(
@@ -55,63 +43,10 @@ export function resolveDailyModelTooltipTokenParts(
   value: unknown,
   tokenUnit: string,
 ): { number: string; unit: string } {
-  const numericValue = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(numericValue)) {
-    return { number: String(value), unit: "" };
-  }
-  return {
-    number: formatCompactTokenUsage(locale, numericValue),
-    unit: tokenUnit,
-  };
-}
-
-function createEmptyChartRow(label: string, tooltipLabel: string, modelKeys: ModelChartKey[]) {
-  const row: DailyModelChartRow = {
-    label,
-    tooltipLabel,
-    total: 0,
-  };
-
-  for (const model of modelKeys) {
-    row[model.key] = 0;
-  }
-
-  return row;
-}
-
-function buildDailyModelChartData({
-  snapshot,
-  locale,
-  modelKeys,
-  modelKeyById,
-}: {
-  snapshot: AppUsageSnapshot;
-  locale: string;
-  modelKeys: ModelChartKey[];
-  modelKeyById: Map<string, string>;
-}): DailyModelChartRow[] {
-  const rows = new Map<string, DailyModelChartRow>();
-
-  // App Usage 的 30d 协议结果已经是每日序列，旧 all 分桶残留把
-  // 30 天按周聚合成约 5 个点，导致“最近 30 天”没有连续每日趋势。
-  for (const day of snapshot.dailyModelUsage) {
-    const label = formatDay(locale, day.date);
-    const row = rows.get(day.date) ?? createEmptyChartRow(label, label, modelKeys);
-
-    for (const model of day.models) {
-      const key = modelKeyById.get(model.modelId ?? "__unknown__");
-      if (key) {
-        row[key] = Number(row[key] ?? 0) + model.totalTokens;
-      }
-      row.total += model.totalTokens;
-    }
-
-    rows.set(day.date, row);
-  }
-
-  return [...rows.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([, row]) => row);
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue)
+    ? { number: new Intl.NumberFormat(locale).format(numericValue), unit: tokenUnit }
+    : { number: String(value), unit: "" };
 }
 
 export function buildAppUsageDailyModelChartViewModel({
@@ -123,45 +58,52 @@ export function buildAppUsageDailyModelChartViewModel({
   locale: string;
   snapshot: AppUsageSnapshot;
 }) {
-  const topModels = snapshot.models.slice(0, 6);
+  const topModels = snapshot.models.slice(0, MAX_TREND_MODELS);
   const modelKeys = topModels.map((model, index) => ({
     modelId: model.modelId,
+    identity: JSON.stringify([model.providerId, model.modelId]),
     key: `model${index}`,
     color: getAppUsageModelChartColor(index),
-    label: resolveModelLabel(intl, model.modelId),
+    label: `${resolveModelLabel(intl, model.modelId)} · ${model.providerId ?? intl.formatMessage({ id: "settings.usage.app.unknownProvider" })}`,
   }));
+  if (snapshot.models.length > MAX_TREND_MODELS)
+    modelKeys.push({
+      modelId: null,
+      identity: OTHER_IDENTITY,
+      key: "other",
+      color: "var(--color-foreground-subtle)",
+      label: intl.formatMessage({ id: "settings.usage.modelChart.other" }),
+    });
   const modelKeyById = new Map(
-    modelKeys.map((model) => [model.modelId ?? "__unknown__", model.key]),
+    modelKeys
+      .filter((model) => model.identity !== OTHER_IDENTITY)
+      .map((model) => [model.identity, model.key]),
   );
-  const chartConfig = modelKeys.reduce<ChartConfig>((config, model) => {
-    config[model.key] = {
-      label: model.label,
-      color: model.color,
+  const chartConfig = Object.fromEntries(
+    modelKeys.map((model) => [model.key, { label: model.label, color: model.color }]),
+  ) satisfies ChartConfig;
+  const chartData: DailyModelChartRow[] = snapshot.dailyModelUsage.map((day) => {
+    const monthly = snapshot.trendGranularity === "month";
+    const label = monthly ? day.date.slice(0, 7) : formatDay(locale, day.date);
+    const row: DailyModelChartRow = {
+      date: day.date,
+      label,
+      tooltipLabel: monthly ? label : formatFullDay(locale, day.date),
+      total: 0,
     };
-    return config;
-  }, {});
-  const chartData = buildDailyModelChartData({
-    snapshot,
-    locale,
-    modelKeys,
-    modelKeyById,
+    for (const model of modelKeys) row[model.key] = 0;
+    for (const model of day.models) {
+      // 未入Top6的模型必须汇入其他，避免折线之和与窗口/环图总量对不上。
+      const key = modelKeyById.get(JSON.stringify([model.providerId, model.modelId])) ?? "other";
+      row[key] = Number(row[key] ?? 0) + model.totalTokens;
+      row.total += model.totalTokens;
+    }
+    return row;
   });
   let maxTokens = 0;
-  // 图中是独立折线而非堆叠图，使用每日总量会把多模型之和（以及未展示模型）
-  // 当作 Y 轴上限，导致实际可见曲线被压在底部；坐标范围只应跟随可见序列的单点峰值。
-  for (const row of chartData) {
-    for (const model of modelKeys) {
-      maxTokens = Math.max(maxTokens, Number(row[model.key] ?? 0));
-    }
-  }
-
-  return {
-    topModels,
-    modelKeys,
-    chartConfig,
-    chartData,
-    maxTokens,
-  };
+  for (const row of chartData)
+    for (const model of modelKeys) maxTokens = Math.max(maxTokens, Number(row[model.key] ?? 0));
+  return { topModels, modelKeys, chartConfig, chartData, maxTokens };
 }
 
 function DailyModelChartTooltipContent(props: ChartTooltipContentProps) {
@@ -169,31 +111,33 @@ function DailyModelChartTooltipContent(props: ChartTooltipContentProps) {
     () => filterDailyModelTooltipPayload(props.payload),
     [props.payload],
   );
-
-  if (!props.active || filteredPayload.length === 0) {
-    return null;
-  }
-
+  if (!props.active || filteredPayload.length === 0) return null;
   return <ChartTooltipContent {...props} payload={filteredPayload} />;
 }
 
 export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageSnapshot }) {
   const { intl, locale } = useZCodeIntl();
-  const { topModels, modelKeys, chartConfig, chartData, maxTokens } = useMemo(
-    // Recharts 3.8 会把 data / legend / graphical item props 写入内部 store。
-    // 这里稳定派生数组和配置对象，避免父组件重渲染时因引用变化反复触发内部 dispatch。
+  const { modelKeys, chartConfig, chartData } = useMemo(
     () => buildAppUsageDailyModelChartViewModel({ intl, locale, snapshot }),
     [intl, locale, snapshot],
   );
+  const [hidden, setHidden] = useState<Set<string>>(() => new Set());
+  const selected = modelKeys.filter((model) => !hidden.has(model.identity));
+  const visible = selected.length > 0 ? selected : modelKeys;
+  let maxTokens = 0;
+  const peaks = visible.map((model) => {
+    let peak: DailyModelChartRow | undefined;
+    for (const row of chartData) {
+      const value = Number(row[model.key] ?? 0);
+      maxTokens = Math.max(maxTokens, value);
+      if (value > Number(peak?.[model.key] ?? 0)) peak = row;
+    }
+    return { model, row: peak };
+  });
   const formatTooltipLabel = useCallback(
     (_: unknown, payload: readonly { payload?: unknown }[]) => {
       const row = payload[0]?.payload as DailyModelChartRow | undefined;
-      const total = typeof row?.total === "number" ? row.total : 0;
-      return `${row?.tooltipLabel ?? ""} - ${formatCompactTokenUsage(locale, total)} ${intl.formatMessage(
-        {
-          id: "settings.usage.tokenUnit",
-        },
-      )}`;
+      return `${row?.tooltipLabel ?? ""} · ${intl.formatMessage({ id: "settings.usage.app.total" })}: ${new Intl.NumberFormat(locale).format(row?.total ?? 0)} ${intl.formatMessage({ id: "settings.usage.tokenUnit" })}`;
     },
     [intl, locale],
   );
@@ -201,22 +145,20 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
   const formatTooltipItem = useCallback(
     (value: unknown, name: unknown, item: { color?: string }) => {
       const itemName = String(name);
-      const label = chartConfig[itemName]?.label ?? itemName;
-      const color = item.color ?? `var(--color-${itemName})`;
       const tokenValue = resolveDailyModelTooltipTokenParts(locale, value, tokenUnit);
       return (
         <>
           <span
             className="size-2 shrink-0 self-center rounded-full"
-            style={{ backgroundColor: color }}
+            style={{ backgroundColor: item.color ?? `var(--color-${itemName})` }}
           />
-          <div className="flex flex-1 items-center justify-between gap-3">
-            <span className="text-foreground-subtle">{label}</span>
+          <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+            <span className="max-w-48 truncate text-foreground-subtle">
+              {chartConfig[itemName]?.label ?? itemName}
+            </span>
             <span className="flex items-baseline gap-1 text-foreground">
               <span className="font-mono font-medium tabular-nums">{tokenValue.number}</span>
-              {tokenValue.unit ? (
-                <span className="text-foreground-subtle">{tokenValue.unit}</span>
-              ) : null}
+              <span className="text-foreground-subtle">{tokenValue.unit}</span>
             </span>
           </div>
         </>
@@ -234,70 +176,131 @@ export function AppUsageDailyModelTrendChart({ snapshot }: { snapshot: AppUsageS
     ),
     [formatTooltipItem, formatTooltipLabel],
   );
-
+  const peak = peaks.reduce<(typeof peaks)[number] | undefined>(
+    (highest, next) =>
+      Number(next.row?.[next.model.key] ?? 0) > Number(highest?.row?.[highest.model.key] ?? 0)
+        ? next
+        : highest,
+    undefined,
+  );
   return (
     <section className="space-y-3 rounded-xl bg-surface p-4">
-      <h3 className="text-ui-base font-medium text-foreground">
-        {intl.formatMessage({ id: "settings.usage.dailyChartTitle" })}
-      </h3>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-ui-base font-medium text-foreground">
+          {intl.formatMessage({
+            id:
+              snapshot.trendGranularity === "month"
+                ? "settings.usage.app.monthlyTrend"
+                : "settings.usage.dailyChartTitle",
+          })}
+        </h3>
+        <span className="text-ui-sm text-foreground-subtle">{tokenUnit}</span>
+      </div>
+      {modelKeys.length > 0 ? (
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label={intl.formatMessage({ id: "settings.usage.app.filterModels" })}
+        >
+          {modelKeys.map((model) => {
+            const pressed = visible.some((item) => item.identity === model.identity);
+            return (
+              <button
+                key={model.identity}
+                type="button"
+                data-app-usage-legend={model.identity}
+                aria-pressed={pressed}
+                disabled={pressed && visible.length === 1}
+                title={model.label}
+                onClick={() =>
+                  setHidden(() => {
+                    const next = new Set(
+                      modelKeys
+                        .filter(
+                          (item) => !visible.some((entry) => entry.identity === item.identity),
+                        )
+                        .map((item) => item.identity),
+                    );
+                    if (pressed) next.add(model.identity);
+                    else next.delete(model.identity);
+                    return next;
+                  })
+                }
+                className={`flex min-w-0 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-ui-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${pressed ? "border-border bg-background text-foreground" : "border-transparent text-foreground-subtle opacity-60"}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: model.color }}
+                />
+                <span className="truncate">{model.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {maxTokens <= 0 ? (
         <UsageEmptyState
           title={intl.formatMessage({ id: "settings.usage.emptyTitle" })}
-          description={intl.formatMessage({
-            id: "settings.usage.emptyDescription",
-          })}
+          description={intl.formatMessage({ id: "settings.usage.emptyDescription" })}
         />
       ) : (
-        <div className="px-3 py-3">
-          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2" role="list">
-            {topModels.map((model, index) => (
-              <div
-                key={model.modelId ?? "__unknown__"}
-                className="flex min-w-0 items-center gap-2 text-ui-sm"
-                role="listitem"
-              >
-                <span
-                  className="size-2.5 shrink-0 rounded-sm"
-                  style={{
-                    backgroundColor: getAppUsageModelChartColor(index),
-                  }}
-                />
-                <span className="truncate text-foreground-subtle">
-                  {resolveModelLabel(intl, model.modelId)}
-                </span>
-              </div>
-            ))}
-          </div>
-          <ChartContainer config={chartConfig} className="h-60 w-full">
+        <>
+          {peak?.row ? (
+            <p className="text-ui-sm text-foreground-subtle" data-app-usage-peak="">
+              {intl.formatMessage({ id: "settings.usage.dailyChart.max" })}: {peak.row.tooltipLabel}{" "}
+              · {new Intl.NumberFormat(locale).format(Number(peak.row[peak.model.key]))} {tokenUnit}
+            </p>
+          ) : null}
+          <ChartContainer config={chartConfig} className="h-64 w-full">
             <LineChart accessibilityLayer data={chartData} margin={APP_USAGE_TREND_CHART_MARGIN}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis
-                dataKey="label"
+                dataKey="date"
+                tickFormatter={(date: string) =>
+                  snapshot.trendGranularity === "month" ? date.slice(0, 7) : formatDay(locale, date)
+                }
                 tickLine={false}
                 axisLine={false}
-                // Bug 原因：interval=0 强制渲染每个日期，再用按天数固定步长的 formatter 清空部分文字，
-                // 刻度是否放得下与实际宽度无关，手机宽度和桌面 480px 窄窗口下 7 个日期都会叠字。
-                // 改为所有平台统一交给 recharts 按实际绘图宽度跳过会重叠的刻度，并保留首尾日期。
                 interval="preserveStartEnd"
                 minTickGap={8}
                 tickMargin={8}
               />
-              <YAxis hide domain={[0, maxTokens]} />
+              <YAxis
+                domain={[0, Math.ceil(maxTokens * 1.1)]}
+                width={52}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(value: number) => formatCompactTokenUsage(locale, value)}
+              />
               <ChartTooltip cursor={false} content={tooltipContent} />
-              {modelKeys.map((model) => (
+              {visible.map((model) => (
                 <Line
-                  key={model.key}
+                  key={model.identity}
                   dataKey={model.key}
                   type="monotone"
                   stroke={`var(--color-${model.key})`}
                   strokeWidth={2}
-                  dot={false}
+                  dot={chartData.length === 1}
                   activeDot={{ r: 4 }}
+                  isAnimationActive={false}
                 />
               ))}
+              {peaks.map(({ model, row }) =>
+                row ? (
+                  <ReferenceDot
+                    key={model.identity}
+                    x={row.date}
+                    y={Number(row[model.key])}
+                    r={3.5}
+                    fill={model.color}
+                    stroke="var(--color-surface)"
+                  />
+                ) : null,
+              )}
             </LineChart>
           </ChartContainer>
-        </div>
+        </>
       )}
     </section>
   );

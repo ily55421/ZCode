@@ -1,4 +1,6 @@
 import type {
+  AppUsageDetailsRequest,
+  AppUsageDetailsResult,
   AppUsageRequest,
   AppUsageSnapshot,
   CodingPlanUsageRequest,
@@ -20,6 +22,7 @@ import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IUsageStatsService {
   getAppUsageSnapshot(request: AppUsageRequest): Promise<AppUsageSnapshot>;
+  getAppUsageDetails(request: AppUsageDetailsRequest): Promise<AppUsageDetailsResult>;
   getCodingPlanUsageSnapshot(request: CodingPlanUsageRequest): Promise<CodingPlanUsageSnapshot>;
   getCodingPlanRegularTps?(request: CodingPlanRegularTpsRequest): Promise<number | undefined>;
   getCodingPlanResetStatus(

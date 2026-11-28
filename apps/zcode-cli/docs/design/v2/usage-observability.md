@@ -15,9 +15,9 @@ indefinitely, with no automatic age-based deletion on startup, writes, or querie
 
 ## Source Of Truth
 
-`model_usage` is the canonical token source. One row represents one logical model request recorded
-at the runtime boundary, including main turns, compact summaries, title generation, target
-completion verification, workflow child sessions, and subagents.
+`model_usage` is the canonical token source. One row represents one recorded model attempt,
+including retries, main turns, compact summaries, title generation, target completion verification,
+workflow child sessions, and subagents. Request counts count attempts, not logical requests.
 
 `message` and `part` may keep token snapshots for transcript rendering, but `/usage` must not read
 them as the canonical source after this migration. `part` is a UI transcript unit, not a billing or
@@ -54,8 +54,8 @@ by default because providers may already include it in output totals.
 
 ### `model_usage`
 
-One row per logical model request. The row includes request identity, query source, model identity,
-latency, token split, retry/error flags, and raw usage JSON for later adapter debugging.
+One row per recorded model attempt. The row includes logical request identity, attempt index,
+query source, provider/model identity, latency, token split, retry/error flags, and raw usage JSON.
 
 ### `turn_usage`
 
@@ -168,3 +168,38 @@ order by calls desc;
 - Runtime records main-turn model usage, turn usage, and tool usage.
 - Runtime records non-transcript model calls such as session title generation and compact through
   the same `model_usage` path.
+
+## App Usage read contract
+
+- SQLite remains the single owner. Host `IUsageStatsService.getAppUsageSnapshot` and
+  `getAppUsageDetails(AppUsageDetailsRequest): Promise<AppUsageDetailsResult>` forward through
+  AgentService and validated `v4/usage/stats` / `v4/usage/details`; no session JSON scans or writes.
+- Ranges are `today`, `7d`, `30d`, `all`. IANA `timeZone` defines calendar days including today;
+  query intervals are `[local midnight of first date, generatedAt)`. Historical DST uses each
+  timestamp's real offset. Invalid zones fail input validation. Omitted zone uses the CLI system zone.
+- Snapshot exposes `rangeStartDate`, `rangeEndDate`, `trendGranularity: day | month`, and
+  `summary.peakDayDate` (null when empty, earliest date for tied peaks). All model identities,
+  favorites and trend series use `(providerId, modelId)`, with null as a separate identity.
+- Sessions include distinct IDs from all three usage sources. Completed turn duration defines
+  longest session active time. Current streak may end yesterday when today has no activity.
+- `summaryOnly` returns the complete summary including favorite model, skips full model/tool
+  rankings, period-model and heatmap construction. Sparse daily aggregates still serve summary
+  peak/streak computations. `all` model trends are monthly; activity covers at most the latest
+  calendar year, while summaries cover all retained history. Empty data never starts at epoch.
+- Details accept range/timeZone, required nullable providerId/modelId, optional projectKey,
+  search (at most 200 characters), cursor and limit (default 20, maximum 100). Without projectKey
+  they return projects; with it sessions. Result is `{level, items, nextCursor}`. Each item has
+  opaque stable key, nullable label, total/input/output Tokens, requestCount, sessionCount, deleted.
+- Project identity prefers project_id, then workspace_id, then an unassigned bucket; identity
+  types remain distinct. Labels expose only a directory basename or session title. Soft-deleted
+  sessions remain counted but titles/paths are never returned or searched. Fully deleted project
+  buckets also have null labels. Physical deletion follows existing SQLite cascades.
+- Search is literal, parameterized and applied before paging. Stable ordering is totalTokens
+  descending, opaque key ascending. Cursor binds range, start date, zone, model/provider,
+  project and normalized search; it fixes the first page's exclusive upper bound and rejects
+  malformed or different-scope cursors. Page queries return at most limit + 1 aggregate rows.
+
+Regression acceptance: provider names do not merge; DST spring/fall boundaries and local
+midnight match natural dates; zero/long-history and yesterday streaks are bounded; detail
+pagination/search/deletion/null buckets reconcile totals; retry attempts count individually;
+range predicates use usage time indexes at scale; summaryOnly omits unused ranking/series queries.

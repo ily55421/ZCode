@@ -1,6 +1,7 @@
 // Session Store Port：为会话输入、消息和投影提供稳定的存储边界。
 // ============================================================
 
+import type { AppUsageDetailsRequest, AppUsageDetailsResult } from "@zcode/shared";
 import type {
   MessageId,
   PartId,
@@ -1088,12 +1089,12 @@ export interface ToolUsageRecord {
 }
 
 export interface AppUsageQueryInput {
-  /** 含 (since, until] 的下界（unix ms）。 */
+  /** 左闭右开的 Unix 毫秒窗口：[since, until)。 */
   since: number;
-  /** 上界（unix ms），通常为 now。 */
   until: number;
-  /** 调用端时区相对 UTC 的固定偏移（ms），用于按本地日归桶。 */
-  tzOffsetMs: number;
+  timeZone: string;
+  summaryOnly?: boolean;
+  trendGranularity?: "day" | "month";
 }
 
 export interface AppUsageTotalsRow {
@@ -1121,6 +1122,7 @@ export interface AppUsageToolTotalsRow {
 }
 
 export interface AppUsageModelRow {
+  providerId: string | null;
   modelId: string | null;
   totalTokens: number;
   inputTokens: number;
@@ -1144,6 +1146,7 @@ export interface AppUsageDayRow {
 
 export interface AppUsageDayModelRow {
   dayIndex: number;
+  providerId: string | null;
   modelId: string | null;
   totalTokens: number;
 }
@@ -1156,7 +1159,14 @@ export interface AppUsageQueryResult {
   tools: AppUsageToolRow[];
   days: AppUsageDayRow[];
   dayModels: AppUsageDayModelRow[];
+  favoriteModel: AppUsageModelRow | null;
 }
+
+export interface AppUsageDetailsQueryInput extends AppUsageDetailsRequest {
+  since: number;
+  until: number;
+}
+export type AppUsageDetailsQueryResult = AppUsageDetailsResult;
 
 export interface TaskUsageQueryInput {
   sessionID: SessionId;
@@ -1180,6 +1190,7 @@ export interface UsageStorePort {
   upsertTurnUsage(input: TurnUsageRecord): Promise<void>;
   upsertToolUsage(input: ToolUsageRecord): Promise<void>;
   queryAppUsage(input: AppUsageQueryInput): Promise<AppUsageQueryResult>;
+  queryAppUsageDetails(input: AppUsageDetailsQueryInput): Promise<AppUsageDetailsQueryResult>;
   queryTaskUsage(input: TaskUsageQueryInput): Promise<TaskUsageQueryResult>;
 }
 

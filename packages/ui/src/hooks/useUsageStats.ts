@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  AppUsageDetailsRequest,
+  AppUsageDetailsResult,
   AppUsageRange,
   AppUsageSnapshot,
   CodingPlanUsageRange,
@@ -188,56 +190,161 @@ export function useUsageStats(
   };
 }
 
-export function useAppUsageStats(range: AppUsageRange) {
+export function useAppUsageStats(range: AppUsageRange, summaryOnly = false) {
   const { usageStatsService } = useServices();
-  const [state, setState] = useState<AppUsageStatsState>({
-    snapshot: null,
-    loading: false,
-    error: null,
-  });
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const scope = JSON.stringify([range, summaryOnly, timeZone]);
+  const [state, setState] = useState<
+    AppUsageStatsState & {
+      scope: string;
+      service: typeof usageStatsService;
+    }
+  >({ snapshot: null, loading: true, error: null, scope, service: usageStatsService });
   const requestVersionRef = useRef(0);
 
+  const invalidateRequest = useCallback(() => {
+    requestVersionRef.current++;
+  }, []);
   const refresh = useCallback(async () => {
-    const requestVersion = requestVersionRef.current + 1;
-    requestVersionRef.current = requestVersion;
-    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const version = ++requestVersionRef.current;
     setState((current) => ({
-      snapshot: current.snapshot,
+      snapshot:
+        current.scope === scope && current.service === usageStatsService ? current.snapshot : null,
       loading: true,
       error: null,
+      scope,
+      service: usageStatsService,
     }));
     try {
       const snapshot = await usageStatsService.getAppUsageSnapshot({
         range,
         timeZone,
+        summaryOnly,
       });
-      if (requestVersionRef.current !== requestVersion) {
-        return;
-      }
-      setState({ snapshot, loading: false, error: null });
+      if (requestVersionRef.current !== version) return;
+      setState({ snapshot, loading: false, error: null, scope, service: usageStatsService });
     } catch (error) {
-      if (requestVersionRef.current !== requestVersion) {
-        return;
-      }
+      if (requestVersionRef.current !== version) return;
       const message = getErrorMessage(error);
-      logger.warn("[useAppUsageStats] 读取本地使用统计失败", {
-        range,
-        timeZone,
-        error: message,
-      });
-      setState((current) => ({
-        snapshot: current.snapshot,
-        loading: false,
-        error: message,
-      }));
+      logger.warn("[useAppUsageStats] 读取本地使用统计失败", { range, timeZone, error: message });
+      setState((current) => ({ ...current, loading: false, error: message }));
     }
-  }, [range, usageStatsService]);
+  }, [range, scope, summaryOnly, timeZone, usageStatsService]);
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    // 作用域切换及卸载都使在途结果失效，避免旧范围或旧Host覆盖当前数据。
+    return invalidateRequest;
+  }, [invalidateRequest, refresh]);
 
-  return { ...state, refresh };
+  const current = state.scope === scope && state.service === usageStatsService;
+  return {
+    snapshot: current ? state.snapshot : null,
+    loading: !current || state.loading,
+    error: current ? state.error : null,
+    refresh,
+  };
+}
+
+export function useAppUsageDetails(request: AppUsageDetailsRequest | null, refreshKey: number) {
+  const { usageStatsService } = useServices();
+  const range = request?.range ?? "7d";
+  const providerId = request?.providerId ?? null;
+  const modelId = request?.modelId ?? null;
+  const projectKey = request?.projectKey;
+  const search = request?.search ?? "";
+  const enabled = request !== null;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const scope = JSON.stringify([
+    range,
+    providerId,
+    modelId,
+    projectKey,
+    search,
+    timeZone,
+    refreshKey,
+  ]);
+  const [state, setState] = useState<{
+    scope: string;
+    service: typeof usageStatsService;
+    result: AppUsageDetailsResult | null;
+    loading: boolean;
+    error: string | null;
+  }>({ scope, service: usageStatsService, result: null, loading: false, error: null });
+  const versionRef = useRef(0);
+  const invalidateRequest = useCallback(() => {
+    versionRef.current++;
+  }, []);
+  const load = useCallback(
+    async (cursor?: string) => {
+      if (!enabled) return;
+      const version = ++versionRef.current;
+      setState((current) => ({
+        scope,
+        service: usageStatsService,
+        result:
+          current.scope === scope && current.service === usageStatsService ? current.result : null,
+        loading: true,
+        error: null,
+      }));
+      try {
+        const result = await usageStatsService.getAppUsageDetails({
+          range,
+          providerId,
+          modelId,
+          projectKey,
+          search,
+          timeZone,
+          cursor,
+          limit: 20,
+        });
+        if (versionRef.current !== version) return;
+        setState((current) => ({
+          scope,
+          service: usageStatsService,
+          loading: false,
+          error: null,
+          result:
+            cursor &&
+            current.scope === scope &&
+            current.service === usageStatsService &&
+            current.result
+              ? {
+                  ...result,
+                  items: [
+                    ...new Map(
+                      [...current.result.items, ...result.items].map((item) => [item.key, item]),
+                    ).values(),
+                  ],
+                }
+              : result,
+        }));
+      } catch (error) {
+        if (versionRef.current !== version) return;
+        logger.warn("[useAppUsageDetails] 读取统计明细失败", {
+          range,
+          error: getErrorMessage(error),
+        });
+        setState((current) => ({ ...current, loading: false, error: getErrorMessage(error) }));
+      }
+    },
+    [enabled, modelId, projectKey, providerId, range, scope, search, timeZone, usageStatsService],
+  );
+  useEffect(() => {
+    void load();
+    return invalidateRequest;
+  }, [invalidateRequest, load]);
+  const current = state.scope === scope && state.service === usageStatsService;
+  const result = enabled && current ? state.result : null;
+  return {
+    result,
+    loading: enabled && (!current || state.loading),
+    error: current ? state.error : null,
+    retry: () => load(result?.nextCursor ?? undefined),
+    loadMore: () => {
+      if (result?.nextCursor && !state.loading) void load(result.nextCursor);
+    },
+  };
 }
 
 export function useCodingPlanUsageStats(

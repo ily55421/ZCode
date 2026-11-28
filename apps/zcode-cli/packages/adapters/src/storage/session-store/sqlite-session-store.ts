@@ -24,6 +24,8 @@ import type {
   InputHistoryKind,
   InputHistoryStorePort,
   ListSessionsInput,
+  AppUsageDetailsQueryInput,
+  AppUsageDetailsQueryResult,
   AppUsageQueryInput,
   AppUsageQueryResult,
   LocalSettingStorePort,
@@ -1001,6 +1003,12 @@ export class SqliteSessionStore
 
   async queryAppUsage(input: AppUsageQueryInput): Promise<AppUsageQueryResult> {
     return usageRepository.queryAppUsage(this.db, input);
+  }
+
+  async queryAppUsageDetails(
+    input: AppUsageDetailsQueryInput,
+  ): Promise<AppUsageDetailsQueryResult> {
+    return usageRepository.queryAppUsageDetails(this.db, input);
   }
 
   async queryTaskUsage(input: TaskUsageQueryInput): Promise<TaskUsageQueryResult> {

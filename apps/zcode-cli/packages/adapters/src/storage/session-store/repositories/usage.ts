@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
+import { appUsageDetailsRequestSchema } from "@zcode/shared";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
+  AppUsageDetailsQueryInput,
+  AppUsageDetailsQueryResult,
   AppUsageDayModelRow,
   AppUsageDayRow,
   AppUsageModelRow,
@@ -359,210 +363,244 @@ function toolUsageValues(input: ToolUsageRecord): SQLInputValue[] {
   ];
 }
 
-// 说明：按本地日归桶用固定偏移 tzOffsetMs，dayIndex = floor((started_at + off)/DAY)。
-// DST 跨日边界存在最多 1 小时误差，对用量统计可接受。
+const USAGE_DAY_MS = 86_400_000;
+const DETAILS_DEFAULT_LIMIT = 20;
+const DETAILS_CURSOR_VERSION = 2;
+const usageWindow = "started_at >= ? and started_at < ?";
+
 export async function queryAppUsage(
   db: DatabaseSync,
   input: AppUsageQueryInput,
 ): Promise<AppUsageQueryResult> {
-  const { since, until, tzOffsetMs } = input;
-  const DAY_MS = 86_400_000;
-
+  const { since, until, summaryOnly } = input;
+  const formatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: input.timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  // 固定偏移会把历史 DST 的零点归错日；SQLite 按每条事实的真实 IANA 日期聚合。
+  const localDate = (value: SQLInputValue) => formatter.format(new Date(Number(value)));
+  db.function("app_usage_day", { deterministic: true }, (value) =>
+    Math.floor(Date.parse(localDate(value)) / USAGE_DAY_MS),
+  );
+  db.function("app_usage_period", { deterministic: true }, (value) => {
+    const date = localDate(value);
+    return Math.floor(
+      Date.parse(input.trendGranularity === "month" ? `${date.slice(0, 7)}-01` : date) /
+        USAGE_DAY_MS,
+    );
+  });
   const totals = db
-    .prepare(
-      `select
-         coalesce(sum(computed_total_tokens), 0) as totalTokens,
-         coalesce(sum(input_tokens), 0) as inputTokens,
-         coalesce(sum(output_tokens), 0) as outputTokens,
-         coalesce(sum(reasoning_tokens), 0) as reasoningTokens,
-         coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
-         coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
-         count(*) as modelRequestCount,
-         coalesce(sum(case when status = 'error' then 1 else 0 end), 0) as modelErrorCount,
-         avg(time_to_first_token_ms) as avgTimeToFirstTokenMs
-       from model_usage
-       where started_at >= ? and started_at <= ?`,
-    )
-    .get(since, until) as Record<string, number | null>;
-
+    .prepare(`select
+    coalesce(sum(computed_total_tokens), 0) as totalTokens,
+    coalesce(sum(input_tokens), 0) as inputTokens,
+    coalesce(sum(output_tokens), 0) as outputTokens,
+    coalesce(sum(reasoning_tokens), 0) as reasoningTokens,
+    coalesce(sum(cache_creation_input_tokens), 0) as cacheCreationTokens,
+    coalesce(sum(cache_read_input_tokens), 0) as cacheReadTokens,
+    count(*) as modelRequestCount,
+    coalesce(sum(status = 'error'), 0) as modelErrorCount,
+    avg(time_to_first_token_ms) as avgTimeToFirstTokenMs
+    from model_usage where ${usageWindow}`)
+    .get(since, until) as unknown as AppUsageQueryResult["totals"];
   const turnTotals = db
-    .prepare(
-      `select
-         count(distinct session_id) as totalSessions,
-         count(*) as totalTurns,
-         avg(case when status = 'completed' then duration_ms else null end) as avgTurnDurationMs
-       from turn_usage
-       where started_at >= ? and started_at <= ?`,
-    )
-    .get(since, until) as Record<string, number | null>;
-  const longestSession = db
-    .prepare(
-      `select coalesce(max(sessionDurationMs), 0) as longestSessionMs
-       from (
-         select coalesce(sum(case when status = 'completed' then duration_ms else 0 end), 0)
-           as sessionDurationMs
-         from turn_usage
-         where started_at >= ? and started_at <= ?
-         group by session_id
-       )`,
-    )
-    .get(since, until) as Record<string, number | null>;
-
+    .prepare(`select count(*) as totalTurns,
+    avg(case when status = 'completed' then duration_ms end) as avgTurnDurationMs
+    from turn_usage where ${usageWindow}`)
+    .get(since, until) as unknown as AppUsageQueryResult["turnTotals"];
+  // 标题/压缩等 model-only 会话与 tool-only 会话也有用量，不能只数 turn 表。
+  const sessions = db
+    .prepare(`select count(distinct session_id) as totalSessions from (
+    select session_id from model_usage where ${usageWindow}
+    union all select session_id from turn_usage where ${usageWindow}
+    union all select session_id from tool_usage where ${usageWindow})`)
+    .get(since, until, since, until, since, until) as { totalSessions: number };
+  const longest = db
+    .prepare(`select coalesce(max(duration), 0) as longestSessionMs from (
+    select sum(duration_ms) as duration from turn_usage
+    where ${usageWindow} and status = 'completed' group by session_id)`)
+    .get(since, until) as { longestSessionMs: number };
   const toolTotals = db
-    .prepare(
-      `select
-         count(*) as toolCallCount,
-         coalesce(sum(case when status = 'error' then 1 else 0 end), 0) as toolErrorCount
-       from tool_usage
-       where started_at >= ? and started_at <= ?`,
-    )
-    .get(since, until) as Record<string, number>;
-
-  const models = db
-    .prepare(
-      `select
-         model_id as modelId,
-         coalesce(sum(computed_total_tokens), 0) as totalTokens,
-         coalesce(sum(input_tokens), 0) as inputTokens,
-         coalesce(sum(output_tokens), 0) as outputTokens,
-         count(*) as requestCount
-       from model_usage
-       where started_at >= ? and started_at <= ?
-       group by model_id
-       order by totalTokens desc`,
-    )
-    .all(since, until) as unknown as AppUsageModelRow[];
-
-  const tools = db
-    .prepare(
-      `select
-         tool_name as toolName,
-         count(*) as callCount,
-         coalesce(sum(case when status = 'error' then 1 else 0 end), 0) as errorCount,
-         avg(duration_ms) as avgDurationMs
-       from tool_usage
-       where started_at >= ? and started_at <= ?
-       group by tool_name
-       order by callCount desc`,
-    )
-    .all(since, until) as unknown as AppUsageToolRow[];
-
+    .prepare(`select count(*) as toolCallCount,
+    coalesce(sum(status = 'error'), 0) as toolErrorCount
+    from tool_usage where ${usageWindow}`)
+    .get(since, until) as unknown as AppUsageQueryResult["toolTotals"];
+  // 历史表身份列非空，空字符串作为缺失值统一映射到契约的 null 桶。
+  const modelSql = `select nullif(provider_id, '') as providerId, nullif(model_id, '') as modelId,
+    coalesce(sum(computed_total_tokens), 0) as totalTokens,
+    coalesce(sum(input_tokens), 0) as inputTokens,
+    coalesce(sum(output_tokens), 0) as outputTokens, count(*) as requestCount
+    from model_usage where ${usageWindow} group by providerId, modelId
+    order by totalTokens desc, providerId asc, modelId asc`;
+  // 累计卡只要第一名，不能为了 favorite 查询/传输完整模型排行。
+  const models = summaryOnly
+    ? []
+    : (db.prepare(modelSql).all(since, until) as unknown as AppUsageModelRow[]);
+  const favoriteModel = summaryOnly
+    ? ((db.prepare(`${modelSql} limit 1`).get(since, until) as unknown as
+        | AppUsageModelRow
+        | undefined) ?? null)
+    : (models[0] ?? null);
+  const tools = summaryOnly
+    ? []
+    : (db
+        .prepare(`select tool_name as toolName, count(*) as callCount,
+    coalesce(sum(status = 'error'), 0) as errorCount, avg(duration_ms) as avgDurationMs
+    from tool_usage where ${usageWindow} group by tool_name order by callCount desc, tool_name`)
+        .all(since, until) as unknown as AppUsageToolRow[]);
+  // 稀疏日聚合只用于摘要的峰值/连续天数；summaryOnly 不另查活动图或日模型。
   const days = db
-    .prepare(
-      `select
-         cast((started_at + ?) / ? as integer) as dayIndex,
-         coalesce(sum(computed_total_tokens), 0) as totalTokens
-       from model_usage
-       where started_at >= ? and started_at <= ?
-       group by dayIndex`,
-    )
-    .all(tzOffsetMs, DAY_MS, since, until) as Array<{ dayIndex: number; totalTokens: number }>;
-
-  const turnDays = db
-    .prepare(
-      `select cast((started_at + ?) / ? as integer) as dayIndex, count(*) as turnCount
-       from turn_usage
-       where started_at >= ? and started_at <= ?
-       group by dayIndex`,
-    )
-    .all(tzOffsetMs, DAY_MS, since, until) as Array<{ dayIndex: number; turnCount: number }>;
-
-  const toolDays = db
-    .prepare(
-      `select cast((started_at + ?) / ? as integer) as dayIndex, count(*) as toolCallCount
-       from tool_usage
-       where started_at >= ? and started_at <= ?
-       group by dayIndex`,
-    )
-    .all(tzOffsetMs, DAY_MS, since, until) as Array<{ dayIndex: number; toolCallCount: number }>;
-
-  // 合并三类按日统计到同一 dayIndex
-  const dayMap = new Map<number, AppUsageDayRow>();
-  for (const row of days) {
-    dayMap.set(row.dayIndex, {
-      dayIndex: row.dayIndex,
-      totalTokens: Number(row.totalTokens),
-      turnCount: 0,
-      toolCallCount: 0,
-    });
-  }
-  for (const row of turnDays) {
-    const existing = dayMap.get(row.dayIndex) ?? {
-      dayIndex: row.dayIndex,
-      totalTokens: 0,
-      turnCount: 0,
-      toolCallCount: 0,
-    };
-    existing.turnCount = Number(row.turnCount);
-    dayMap.set(row.dayIndex, existing);
-  }
-  for (const row of toolDays) {
-    const existing = dayMap.get(row.dayIndex) ?? {
-      dayIndex: row.dayIndex,
-      totalTokens: 0,
-      turnCount: 0,
-      toolCallCount: 0,
-    };
-    existing.toolCallCount = Number(row.toolCallCount);
-    dayMap.set(row.dayIndex, existing);
-  }
-
-  const dayModels = db
-    .prepare(
-      `select
-         cast((started_at + ?) / ? as integer) as dayIndex,
-         model_id as modelId,
-         coalesce(sum(computed_total_tokens), 0) as totalTokens
-       from model_usage
-       where started_at >= ? and started_at <= ?
-       group by dayIndex, model_id`,
-    )
-    .all(tzOffsetMs, DAY_MS, since, until) as unknown as AppUsageDayModelRow[];
-
+    .prepare(`select dayIndex, sum(totalTokens) as totalTokens,
+    sum(turnCount) as turnCount, sum(toolCallCount) as toolCallCount from (
+      select app_usage_day(started_at) as dayIndex, sum(computed_total_tokens) as totalTokens,
+        0 as turnCount, 0 as toolCallCount from model_usage where ${usageWindow} group by dayIndex
+      union all select app_usage_day(started_at) as dayIndex, 0, count(*), 0
+        from turn_usage where ${usageWindow} group by dayIndex
+      union all select app_usage_day(started_at) as dayIndex, 0, 0, count(*)
+        from tool_usage where ${usageWindow} group by dayIndex
+    ) group by dayIndex order by dayIndex`)
+    .all(since, until, since, until, since, until) as unknown as AppUsageDayRow[];
+  const dayModels = summaryOnly
+    ? []
+    : (db
+        .prepare(`select app_usage_period(started_at) as dayIndex,
+    nullif(provider_id, '') as providerId, nullif(model_id, '') as modelId, sum(computed_total_tokens) as totalTokens
+    from model_usage where ${usageWindow} group by dayIndex, providerId, modelId
+    order by dayIndex, providerId, modelId`)
+        .all(since, until) as unknown as AppUsageDayModelRow[]);
   return {
-    totals: {
-      totalTokens: Number(totals.totalTokens ?? 0),
-      inputTokens: Number(totals.inputTokens ?? 0),
-      outputTokens: Number(totals.outputTokens ?? 0),
-      reasoningTokens: Number(totals.reasoningTokens ?? 0),
-      cacheCreationTokens: Number(totals.cacheCreationTokens ?? 0),
-      cacheReadTokens: Number(totals.cacheReadTokens ?? 0),
-      modelRequestCount: Number(totals.modelRequestCount ?? 0),
-      modelErrorCount: Number(totals.modelErrorCount ?? 0),
-      avgTimeToFirstTokenMs:
-        totals.avgTimeToFirstTokenMs == null ? null : Number(totals.avgTimeToFirstTokenMs),
-    },
-    turnTotals: {
-      totalSessions: Number(turnTotals.totalSessions ?? 0),
-      totalTurns: Number(turnTotals.totalTurns ?? 0),
-      avgTurnDurationMs:
-        turnTotals.avgTurnDurationMs == null ? null : Number(turnTotals.avgTurnDurationMs),
-      longestSessionMs: Number(longestSession.longestSessionMs ?? 0),
-    },
-    toolTotals: {
-      toolCallCount: Number(toolTotals.toolCallCount ?? 0),
-      toolErrorCount: Number(toolTotals.toolErrorCount ?? 0),
-    },
-    models: models.map((m) => ({
-      modelId: m.modelId ?? null,
-      totalTokens: Number(m.totalTokens),
-      inputTokens: Number(m.inputTokens),
-      outputTokens: Number(m.outputTokens),
-      requestCount: Number(m.requestCount),
-    })),
-    tools: tools.map((t) => ({
-      toolName: t.toolName,
-      callCount: Number(t.callCount),
-      errorCount: Number(t.errorCount),
-      avgDurationMs: t.avgDurationMs == null ? null : Number(t.avgDurationMs),
-    })),
-    days: [...dayMap.values()].sort((a, b) => a.dayIndex - b.dayIndex),
-    dayModels: dayModels.map((d) => ({
-      dayIndex: Number(d.dayIndex),
-      modelId: d.modelId ?? null,
-      totalTokens: Number(d.totalTokens),
-    })),
+    totals,
+    turnTotals: { ...turnTotals, ...sessions, ...longest },
+    toolTotals,
+    models,
+    tools,
+    days,
+    dayModels,
+    favoriteModel,
   };
+}
+
+function usageKey(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export async function queryAppUsageDetails(
+  db: DatabaseSync,
+  input: AppUsageDetailsQueryInput,
+): Promise<AppUsageDetailsQueryResult> {
+  const { since, until: requestedUntil, ...request } = input;
+  const params = appUsageDetailsRequestSchema.parse(request);
+  const { projectKey, providerId, modelId } = params;
+  const search = params.search ?? "";
+  const limit = params.limit ?? DETAILS_DEFAULT_LIMIT;
+  const scope = usageKey([
+    params.range,
+    since,
+    params.timeZone ?? "UTC",
+    providerId,
+    modelId,
+    projectKey ?? null,
+    search,
+  ]);
+  let until = requestedUntil;
+  let afterKey = "";
+  if (params.cursor) {
+    // 游标属于查询作用域而非 offset；冻结首屏上界，跨模型/搜索/日期复用必须失败。
+    let cursor: Record<string, unknown>;
+    try {
+      cursor = JSON.parse(Buffer.from(params.cursor, "base64url").toString("utf8")) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      throw new Error("invalid_app_usage_cursor");
+    }
+    if (
+      !cursor ||
+      cursor.v !== DETAILS_CURSOR_VERSION ||
+      cursor.scope !== scope ||
+      typeof cursor.until !== "number" ||
+      !Number.isSafeInteger(cursor.until) ||
+      cursor.until < since ||
+      cursor.until > requestedUntil ||
+      typeof cursor.key !== "string" ||
+      !/^[a-f0-9]{64}$/.test(cursor.key)
+    ) {
+      throw new Error("invalid_app_usage_cursor");
+    }
+    until = cursor.until;
+    afterKey = cursor.key;
+  }
+  db.function("app_usage_project_key", { deterministic: true }, (project, workspace) =>
+    usageKey(
+      project ? ["project", project] : workspace ? ["workspace", workspace] : ["unassigned"],
+    ),
+  );
+  db.function("app_usage_session_key", { deterministic: true }, (id) => usageKey(["session", id]));
+  db.function(
+    "app_usage_project_label",
+    { deterministic: true },
+    (directory) =>
+      String(directory ?? "")
+        .split(/[\\/]/)
+        .filter(Boolean)
+        .at(-1) ?? null,
+  );
+  const level = projectKey ? "session" : "project";
+  // 先按索引窗口与模型筛选事实，再联 session 元数据；不扫描 JSON 或向 Host 发送所有会话。
+  // 删除匿名发生在搜索之前，避免原始标题/目录通过搜索结果泄漏。
+  // 调用完成会改变 Token 聚合值；仅以稳定身份键续页，避免未读项越过游标而漏项。
+  const rows = db
+    .prepare(`with facts as (
+    select session_id, sum(computed_total_tokens) as totalTokens, sum(input_tokens) as inputTokens,
+      sum(output_tokens) as outputTokens, count(*) as requestCount
+    from model_usage where ${usageWindow} and nullif(provider_id, '') is ? and nullif(model_id, '') is ? group by session_id
+  ), visible as (
+    select f.*, app_usage_project_key(s.project_id, s.workspace_id) as projectKey,
+      app_usage_session_key(s.id) as sessionKey,
+      case when s.time_deleted is null then s.title end as sessionLabel,
+      case when s.time_deleted is null then app_usage_project_label(s.directory) end as projectLabel,
+      s.time_deleted is not null as deleted
+    from facts f join session s on s.id = f.session_id
+  ), grouped as (
+    select ${projectKey ? "sessionKey" : "projectKey"} as key,
+      min(${projectKey ? "sessionLabel" : "projectLabel"}) as label,
+      sum(totalTokens) as totalTokens, sum(inputTokens) as inputTokens,
+      sum(outputTokens) as outputTokens, sum(requestCount) as requestCount,
+      count(*) as sessionCount, min(deleted) as deleted
+    from visible ${projectKey ? "where projectKey = ?" : ""} group by key
+  ) select * from grouped
+    where (? = '' or instr(lower(coalesce(label, '')), lower(?)) > 0)
+      and key > ?
+    order by key asc limit ?`)
+    .all(
+      since,
+      until,
+      providerId,
+      modelId,
+      ...(projectKey ? [projectKey] : []),
+      search,
+      search,
+      afterKey,
+      limit + 1,
+    ) as unknown as Array<
+    Omit<AppUsageDetailsQueryResult["items"][number], "deleted"> & { deleted: number }
+  >;
+  const items = rows.slice(0, limit).map((row) => ({ ...row, deleted: Boolean(row.deleted) }));
+  const last = items.at(-1);
+  const nextCursor =
+    rows.length > limit && last
+      ? Buffer.from(
+          JSON.stringify({
+            v: DETAILS_CURSOR_VERSION,
+            scope,
+            until,
+            key: last.key,
+          }),
+        ).toString("base64url")
+      : null;
+  return { level, items, nextCursor };
 }
 
 export async function queryTaskUsage(

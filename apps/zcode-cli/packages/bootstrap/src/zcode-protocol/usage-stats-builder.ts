@@ -8,48 +8,74 @@ import type {
 } from "@zcode/shared";
 
 const DAY_MS = 86_400_000;
+const RANGE_DAYS = { today: 1, "7d": 7, "30d": 30 } as const;
 
 export interface BuildAppUsageOptions {
   range: AppUsageRange;
   timeZone: string;
-  tzOffsetMs: number;
   generatedAt: number;
   since: number;
   until: number;
+  summaryOnly?: boolean;
 }
 
-/** 用 Intl 计算 timeZone 在 atMs 时刻相对 UTC 的偏移（ms）。无法解析时回退 0。 */
+/** 每个时刻独立解析偏移，不能把当前 DST 偏移用于历史日期。 */
 export function resolveTzOffsetMs(timeZone: string, atMs: number): number {
-  try {
-    const dtf = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-    const parts = dtf.formatToParts(new Date(atMs));
-    const lookup = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-    const asUtc = Date.UTC(
-      lookup("year"),
-      lookup("month") - 1,
-      lookup("day"),
-      lookup("hour"),
-      lookup("minute"),
-      lookup("second"),
-    );
-    return asUtc - Math.trunc(atMs / 1000) * 1000;
-  } catch {
-    return 0;
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  const parts = formatter.formatToParts(new Date(atMs));
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+  return (
+    Date.UTC(
+      part("year"),
+      part("month") - 1,
+      part("day"),
+      part("hour"),
+      part("minute"),
+      part("second"),
+    ) -
+    Math.floor(atMs / 1000) * 1000
+  );
+}
+
+function localDayIndex(timeZone: string, atMs: number): number {
+  return Math.floor((atMs + resolveTzOffsetMs(timeZone, atMs)) / DAY_MS);
+}
+
+export function resolveAppUsageWindow(range: AppUsageRange, timeZone: string, now: number) {
+  if (range === "all") return { since: 0, until: now };
+  const firstDay = localDayIndex(timeZone, now) - RANGE_DAYS[range] + 1;
+  // 自然日边界可能恰在 DST 跳变；二分寻找该日期的首个真实时刻，也兼容午夜跳时。
+  let low = (firstDay - 2) * DAY_MS;
+  let high = (firstDay + 2) * DAY_MS;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (localDayIndex(timeZone, middle) < firstDay) low = middle + 1;
+    else high = middle;
   }
+  return { since: low, until: now };
 }
 
 function dayIndexToDate(dayIndex: number): string {
-  // dayIndex*DAY 是「本地午夜当作 UTC」的时刻，取其 UTC 日历分量即本地日期。
   return new Date(dayIndex * DAY_MS).toISOString().slice(0, 10);
+}
+
+function monthStart(dayIndex: number): number {
+  const date = new Date(dayIndex * DAY_MS);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1) / DAY_MS;
+}
+
+function nextMonth(dayIndex: number): number {
+  const date = new Date(dayIndex * DAY_MS);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) / DAY_MS;
 }
 
 function levelFor(tokens: number, max: number): AppUsageHeatmapCell["level"] {
@@ -61,153 +87,125 @@ function levelFor(tokens: number, max: number): AppUsageHeatmapCell["level"] {
   return 1;
 }
 
-function resolveUsageStartDayIndex(
-  result: AppUsageQueryResult,
-  opts: BuildAppUsageOptions,
-  endDayIndex: number,
-): number {
-  if (opts.range !== "all") {
-    return Math.floor((opts.since + opts.tzOffsetMs) / DAY_MS);
-  }
-
-  const dayIndexes = [
-    ...result.days.map((day) => day.dayIndex),
-    ...result.dayModels.map((dayModel) => dayModel.dayIndex),
-  ];
-  if (dayIndexes.length === 0) {
-    return endDayIndex;
-  }
-  return Math.min(...dayIndexes);
-}
-
 export function buildAppUsageSnapshot(
   result: AppUsageQueryResult,
   opts: BuildAppUsageOptions,
 ): AppUsageSnapshot {
   const { totals, turnTotals, toolTotals } = result;
-
-  // 用量库的 inputTokens 已是 total input，cache 字段只是 breakdown。
-  // 命中率分母不能再加 cacheRead/cacheCreation，否则会把命中率压低。
+  const endDayIndex = localDayIndex(opts.timeZone, opts.until);
+  const days = [...result.days].sort((a, b) => a.dayIndex - b.dayIndex);
+  const startDayIndex =
+    opts.range === "all"
+      ? (days[0]?.dayIndex ?? endDayIndex)
+      : localDayIndex(opts.timeZone, opts.since);
+  const dayMap = new Map(days.map((day) => [day.dayIndex, day]));
+  let runningStreakDays = 0;
+  let longestStreakDays = 0;
+  let previousDay: number | undefined;
+  let peakDayTokens = 0;
+  let peakDayDate: string | null = null;
+  // 只遍历有事实的稀疏日期，空库不会从 epoch 补到今天。
+  for (const day of days) {
+    runningStreakDays = previousDay === day.dayIndex - 1 ? runningStreakDays + 1 : 1;
+    longestStreakDays = Math.max(longestStreakDays, runningStreakDays);
+    previousDay = day.dayIndex;
+    if (peakDayDate === null || day.totalTokens > peakDayTokens) {
+      peakDayTokens = day.totalTokens;
+      peakDayDate = dayIndexToDate(day.dayIndex);
+    }
+  }
+  const currentStreakDays =
+    previousDay === endDayIndex || previousDay === endDayIndex - 1 ? runningStreakDays : 0;
+  const endDate = new Date(endDayIndex * DAY_MS);
+  const yearStart =
+    Date.UTC(endDate.getUTCFullYear() - 1, endDate.getUTCMonth(), endDate.getUTCDate() + 1) /
+    DAY_MS;
+  // all 的活动图固定补齐一年，新用户与空库也保持相同日期坐标。
+  const activityStart = opts.range === "all" ? yearStart : startDayIndex;
+  const activityMax = days.reduce(
+    (max, day) => (day.dayIndex >= activityStart ? Math.max(max, day.totalTokens) : max),
+    0,
+  );
+  const weeks: AppUsageHeatmapWeek[] = [];
+  let week: Array<AppUsageHeatmapCell | null> = [];
+  if (!opts.summaryOnly) {
+    for (let dayIndex = activityStart; dayIndex <= endDayIndex; dayIndex++) {
+      const day = dayMap.get(dayIndex);
+      week.push({
+        date: dayIndexToDate(dayIndex),
+        level: levelFor(day?.totalTokens ?? 0, activityMax),
+        totalTokens: day?.totalTokens ?? 0,
+        turnCount: day?.turnCount ?? 0,
+        toolCallCount: day?.toolCallCount ?? 0,
+      });
+      if (week.length === 7) {
+        weeks.push({ weekIndex: weeks.length, days: week });
+        week = [];
+      }
+    }
+    if (week.length) {
+      while (week.length < 7) week.push(null);
+      weeks.push({ weekIndex: weeks.length, days: week });
+    }
+  }
+  const heatmap: AppUsageHeatmap = {
+    startDate: opts.summaryOnly ? null : dayIndexToDate(activityStart),
+    endDate: opts.summaryOnly ? null : dayIndexToDate(endDayIndex),
+    maxTokens: opts.summaryOnly ? 0 : activityMax,
+    weeks,
+  };
+  const monthly = opts.range === "all";
+  const dailyMap = new Map<
+    number,
+    Map<string, AppUsageSnapshot["dailyModelUsage"][number]["models"][number]>
+  >();
+  for (const row of result.dayModels) {
+    const period = monthly ? monthStart(row.dayIndex) : row.dayIndex;
+    const models = dailyMap.get(period) ?? new Map();
+    const key = JSON.stringify([row.providerId, row.modelId]);
+    const previous = models.get(key);
+    models.set(key, {
+      providerId: row.providerId,
+      modelId: row.modelId,
+      totalTokens: (previous?.totalTokens ?? 0) + row.totalTokens,
+    });
+    dailyMap.set(period, models);
+  }
+  const dailyModelUsage: AppUsageSnapshot["dailyModelUsage"] = [];
+  if (!opts.summaryOnly) {
+    for (
+      let period = monthly ? monthStart(startDayIndex) : startDayIndex;
+      period <= endDayIndex;
+      period = monthly ? nextMonth(period) : period + 1
+    ) {
+      dailyModelUsage.push({
+        date: dayIndexToDate(period),
+        models: [...(dailyMap.get(period)?.values() ?? [])],
+      });
+    }
+  }
+  const models = result.models.map((model) => ({
+    ...model,
+    share: totals.totalTokens > 0 ? model.totalTokens / totals.totalTokens : 0,
+  }));
+  const favorite = result.favoriteModel;
+  const favoriteModel = favorite
+    ? {
+        providerId: favorite.providerId,
+        modelId: favorite.modelId,
+        totalTokens: favorite.totalTokens,
+        share: totals.totalTokens > 0 ? favorite.totalTokens / totals.totalTokens : 0,
+      }
+    : null;
   const cacheDenom =
     totals.inputTokens > 0
       ? totals.inputTokens
       : totals.cacheCreationTokens + totals.cacheReadTokens;
-  const cacheHitRate = cacheDenom > 0 ? totals.cacheReadTokens / cacheDenom : 0;
-  const modelErrorRate =
-    totals.modelRequestCount > 0 ? totals.modelErrorCount / totals.modelRequestCount : 0;
-  const toolErrorRate =
-    toolTotals.toolCallCount > 0 ? toolTotals.toolErrorCount / toolTotals.toolCallCount : 0;
-
-  // 按日 token 映射，用于 activeDays / streak / heatmap
-  const dayTokenMap = new Map<
-    number,
-    { totalTokens: number; turnCount: number; toolCallCount: number }
-  >();
-  for (const d of result.days) {
-    dayTokenMap.set(d.dayIndex, {
-      totalTokens: d.totalTokens,
-      turnCount: d.turnCount,
-      toolCallCount: d.toolCallCount,
-    });
-  }
-
-  const endDayIndex = Math.floor((opts.until + opts.tzOffsetMs) / DAY_MS);
-  const startDayIndex = resolveUsageStartDayIndex(result, opts, endDayIndex);
-
-  let activeDays = 0;
-  let currentStreakDays = 0;
-  let longestStreakDays = 0;
-  let runningStreakDays = 0;
-  let streakBroken = false;
-  for (let di = endDayIndex; di >= startDayIndex; di--) {
-    const tokens = dayTokenMap.get(di)?.totalTokens ?? 0;
-    if (tokens > 0) {
-      activeDays++;
-      runningStreakDays++;
-      longestStreakDays = Math.max(longestStreakDays, runningStreakDays);
-      if (!streakBroken) currentStreakDays++;
-    } else if (!streakBroken) {
-      streakBroken = true;
-      runningStreakDays = 0;
-    } else {
-      runningStreakDays = 0;
-    }
-  }
-
-  const maxTokens = result.days.reduce((m, d) => Math.max(m, d.totalTokens), 0);
-
-  // heatmap：从 startDayIndex 到 endDayIndex，按 7 天一周切片（与现有 GitHub 式一致）
-  const weeks: AppUsageHeatmapWeek[] = [];
-  let week: Array<AppUsageHeatmapCell | null> = [];
-  for (let di = startDayIndex; di <= endDayIndex; di++) {
-    const day = dayTokenMap.get(di);
-    week.push({
-      date: dayIndexToDate(di),
-      level: levelFor(day?.totalTokens ?? 0, maxTokens),
-      totalTokens: day?.totalTokens ?? 0,
-      turnCount: day?.turnCount ?? 0,
-      toolCallCount: day?.toolCallCount ?? 0,
-    });
-    if (week.length === 7) {
-      weeks.push({ weekIndex: weeks.length, days: week });
-      week = [];
-    }
-  }
-  if (week.length > 0) {
-    while (week.length < 7) week.push(null);
-    weeks.push({ weekIndex: weeks.length, days: week });
-  }
-
-  const heatmap: AppUsageHeatmap = {
-    startDate: dayIndexToDate(startDayIndex),
-    endDate: dayIndexToDate(endDayIndex),
-    maxTokens,
-    weeks,
-  };
-
-  // trend：按日聚合 dayModels
-  const dailyMap = new Map<number, Map<string | null, number>>();
-  for (const dm of result.dayModels) {
-    const inner = dailyMap.get(dm.dayIndex) ?? new Map<string | null, number>();
-    inner.set(dm.modelId, (inner.get(dm.modelId) ?? 0) + dm.totalTokens);
-    dailyMap.set(dm.dayIndex, inner);
-  }
-  const dailyModelUsage: AppUsageSnapshot["dailyModelUsage"] = [];
-  for (let di = startDayIndex; di <= endDayIndex; di++) {
-    const inner = dailyMap.get(di);
-    dailyModelUsage.push({
-      date: dayIndexToDate(di),
-      models: inner
-        ? [...inner.entries()].map(([modelId, totalTokens]) => ({ modelId, totalTokens }))
-        : [],
-    });
-  }
-
-  // 模型排行 + favorite
-  const totalModelTokens = result.models.reduce((s, m) => s + m.totalTokens, 0);
-  const models = result.models.map((m) => ({
-    modelId: m.modelId,
-    totalTokens: m.totalTokens,
-    inputTokens: m.inputTokens,
-    outputTokens: m.outputTokens,
-    requestCount: m.requestCount,
-    share: totalModelTokens > 0 ? m.totalTokens / totalModelTokens : 0,
-  }));
-  const favoriteModel =
-    models.length > 0
-      ? { modelId: models[0].modelId, totalTokens: models[0].totalTokens, share: models[0].share }
-      : null;
-
-  const tools = result.tools.map((t) => ({
-    toolName: t.toolName,
-    callCount: t.callCount,
-    errorCount: t.errorCount,
-    errorRate: t.callCount > 0 ? t.errorCount / t.callCount : 0,
-    avgDurationMs: t.avgDurationMs,
-  }));
-
   return {
     range: opts.range,
+    rangeStartDate: dayIndexToDate(startDayIndex),
+    rangeEndDate: dayIndexToDate(endDayIndex),
+    trendGranularity: monthly ? "month" : "day",
     generatedAt: opts.generatedAt,
     timeZone: opts.timeZone,
     source: "agent-db",
@@ -218,24 +216,30 @@ export function buildAppUsageSnapshot(
       reasoningTokens: totals.reasoningTokens,
       cacheCreationTokens: totals.cacheCreationTokens,
       cacheReadTokens: totals.cacheReadTokens,
-      cacheHitRate,
+      cacheHitRate: cacheDenom > 0 ? totals.cacheReadTokens / cacheDenom : 0,
       totalSessions: turnTotals.totalSessions,
       totalTurns: turnTotals.totalTurns,
       toolCallCount: toolTotals.toolCallCount,
-      toolErrorRate,
-      modelErrorRate,
+      toolErrorRate:
+        toolTotals.toolCallCount > 0 ? toolTotals.toolErrorCount / toolTotals.toolCallCount : 0,
+      modelErrorRate:
+        totals.modelRequestCount > 0 ? totals.modelErrorCount / totals.modelRequestCount : 0,
       avgTimeToFirstTokenMs: totals.avgTimeToFirstTokenMs,
       avgTurnDurationMs: turnTotals.avgTurnDurationMs,
-      activeDays,
+      activeDays: days.length,
       currentStreakDays,
       longestSessionMs: turnTotals.longestSessionMs,
       longestStreakDays,
-      peakDayTokens: maxTokens,
+      peakDayTokens,
+      peakDayDate,
       favoriteModel,
     },
     heatmap,
     dailyModelUsage,
     models,
-    tools,
+    tools: result.tools.map((tool) => ({
+      ...tool,
+      errorRate: tool.callCount > 0 ? tool.errorCount / tool.callCount : 0,
+    })),
   };
 }

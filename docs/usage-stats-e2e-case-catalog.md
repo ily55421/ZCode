@@ -28,13 +28,18 @@ App Usage、个人/团队 Coding Plan、访问刷新、Context/Footer/Provider S
 
 ## App Usage
 
-| Case                     | Setup                                                            | Action                            | Assertions                                                                         | Status       |
-| ------------------------ | ---------------------------------------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------- | ------------ |
-| US-AU-01 empty           | 隔离 HOME 中没有 usage facts                                     | 打开 Settings > Usage > App Usage | 全量摘要、Token Activity、趋势和模型分布显示确定空态，无远端套餐请求               | formal-green |
-| US-AU-02 mixed history   | seed 多 session：新版 usage、旧 character fallback、跨日和多模型 | 打开 App Usage                    | 全量 Token、session、active days、最长 session、连续天数正确；旧数据不丢失且不重复 | formal-green |
-| US-AU-03 range isolation | seed 超过 30 天的数据                                            | 切换 7d / 30d                     | 全量摘要和 52 周 activity 不变；趋势与模型分布只展示当前 range                     | formal-green |
-| US-AU-04 activity modes  | seed 稀疏日期、跨月、零值周                                      | 切换每日/每周/累计并 hover        | 周日起始、52 周、月份标签、列高亮、两行 tooltip 与累计单调性正确                   | formal-green |
-| US-AU-05 chart extremes  | seed 7 个以上模型、未知模型和极端 token                          | 查看趋势与模型饼图                | 空日期补零、首尾轴不裁切、Top 模型与“其他模型”聚合正确                             | formal-green |
+| Case                         | Setup                                    | Action                            | Assertions                                                           | Status                |
+| ---------------------------- | ---------------------------------------- | --------------------------------- | -------------------------------------------------------------------- | --------------------- |
+| US-AU-01 empty               | 隔离 HOME 中没有 usage facts             | 打开 Settings > Usage > App Usage | 全量摘要、Token Activity、趋势和模型分布显示确定空态，无远端套餐请求 | accepted-revalidation |
+| US-AU-02 mixed history       | seed SQLite真实usage、多会话/模型/供应商 | 打开 App Usage                    | 累计/窗口明确，真实Token不重复，同名不同provider分离                 | accepted-revalidation |
+| US-AU-03 range isolation     | seed超过30天及自然日边界                 | 切换today/7d/30d/all              | 累计不变，窗口指标/活动/趋势/模型跟随自然日                          | accepted-revalidation |
+| US-AU-04 activity points     | seed稀疏日期、跨月、零值日               | 聚焦/悬停日级活动点               | 可访问日期、精确Token/轮数，all仅最近一年；Coding Plan保持年度热力图 | accepted-revalidation |
+| US-AU-05 chart extremes      | seed7+模型、未知模型和极端Token          | 切图例、查看环图/排行             | 其他模型对账、Y轴/峰值、至少一条可见；模型清单均可下钻               | accepted-revalidation |
+| US-AU-06 drilldown           | seed多项目、20+会话、软删除/未知身份     | 模型→项目→会话，搜索/分页/返回    | 有界稳定分页、不重复遗漏、匿名、Token对账、失败可重试                | accepted              |
+| US-AU-07 request scope       | 在途加载/不同筛选                        | 快切范围/模型/搜索及刷新          | 旧作用域不得显示或覆盖新结果，刷新明细同步                           | accepted              |
+| US-AU-08 history performance | 长期大数据fixture                        | all、summaryOnly、明细查询计划    | 长期按月，摘要省去未用日模型/排行，SQL查询有界                       | accepted-cli          |
+
+2026-11-28：本轮查询/日期/稳定分页专项17项、隔离真实组件浏览器23项通过；Electron在CLI构建阶段阻断，新增明细spec仍为manual-review/pending。隔离浏览器不替代真实Host链路，旧formal-green证据不直接覆盖本轮变更；实际结果见[覆盖矩阵](testing/usage-stats-e2e-coverage-matrix.md)。
 
 ## Coding Plan 数据与来源
 
@@ -48,7 +53,7 @@ App Usage、个人/团队 Coding Plan、访问刷新、Context/Footer/Provider S
 | US-CP-06 optional failures          | quota 成功，activity/detail/performance 分别失败                   | 逐场景打开页面              | 只清空对应可选区域，其余区域保留                                                                                                                                                                                                  | covered-representative |
 | US-CP-07 fatal failures             | quota 网络失败、HTTP 200 业务失败、token 失效三场景                | 打开页面并重试              | 页面整体错误；业务错误不伪装空态或 credential generic；恢复后显示数据                                                                                                                                                             | covered-representative |
 | US-CP-08 team availability recovery | Team quota 首次网络/业务失败，随后成功                             | 重开/强制刷新               | 失败不写 24h 成功缓存；恢复后 provider/tab 同步可用                                                                                                                                                                               | proposed               |
-| US-CP-09 reset presentation         | 5h、week、MCP limit 含有/缺少 reset time                           | 查看 Usage 与 Provider Card | Usage stats 的全部额度显示月日+时间；Provider Card 保持既有紧凑格式；缺值隐藏；三色顺序正确                                                                                                                                         | covered-representative |
+| US-CP-09 reset presentation         | 5h、week、MCP limit 含有/缺少 reset time                           | 查看 Usage 与 Provider Card | Usage stats 的全部额度显示月日+时间；Provider Card 保持既有紧凑格式；缺值隐藏；三色顺序正确                                                                                                                                       | covered-representative |
 
 ## 访问刷新与跨入口同步
 

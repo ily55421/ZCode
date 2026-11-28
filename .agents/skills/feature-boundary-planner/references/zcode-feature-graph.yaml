@@ -2214,11 +2214,18 @@ nodes:
   - id: "surface.app-usage-dashboard"
     kind: "ui-surface"
     label: "Settings App Usage dashboard"
+    docs: ["docs/ui/settings-usage-stats.md", "docs/usage-stats-e2e-case-catalog.md"]
+    invariants:
+      - "Caller-time-zone natural days; providerId + modelId identifies every model bucket."
+      - "Lifetime metrics stay global; window metrics, activity, trend and drilldown share the selected range."
+      - "Project/session details are read-only, server-paginated and anonymous for soft-deleted sessions; calls include retries."
     codeSeeds:
       - symbol: "AppUsagePanel"
         file: "packages/ui/src/settings/usage-stats/AppUsagePanel.tsx"
       - symbol: "UsageStatsSection"
         file: "packages/ui/src/settings/UsageStatsSection.tsx"
+      - symbol: "useAppUsageDetails"
+        file: "packages/ui/src/hooks/useUsageStats.ts"
 
   - id: "surface.resource-manager-window"
     kind: "ui-surface"

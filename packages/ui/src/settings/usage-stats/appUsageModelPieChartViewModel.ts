@@ -1,4 +1,4 @@
-import type { AppUsageSnapshot } from "@zcode/shared";
+import type { AppUsageModelUsage, AppUsageSnapshot } from "@zcode/shared";
 import type { ChartConfig } from "@/components/ui/chart.js";
 import { getAppUsageModelChartColor } from "@/settings/usage-stats/appUsageChartPalette.js";
 
@@ -14,6 +14,7 @@ export interface AppUsageModelPieSlice {
   color: string;
   totalTokens: number;
   share: number;
+  model: AppUsageModelUsage | null;
 }
 
 function resolvePieModelLabel(intl: UsageIntl, modelId: string | null): string {
@@ -35,10 +36,11 @@ export function buildAppUsageModelPieChartViewModel({
     : MAX_APP_USAGE_MODEL_PIE_SLICES;
   const modelSlices = positiveModels.slice(0, modelSliceLimit).map((model, index) => ({
     key: `model${index}`,
-    label: resolvePieModelLabel(intl, model.modelId),
+    label: `${resolvePieModelLabel(intl, model.modelId)} · ${model.providerId ?? intl.formatMessage({ id: "settings.usage.app.unknownProvider" })}`,
     color: getAppUsageModelChartColor(index),
     totalTokens: model.totalTokens,
     share: totalModelTokens > 0 ? model.totalTokens / totalModelTokens : 0,
+    model,
   }));
 
   const otherModels = shouldMergeOther ? positiveModels.slice(modelSliceLimit) : [];
@@ -52,6 +54,7 @@ export function buildAppUsageModelPieChartViewModel({
             color: getAppUsageModelChartColor(modelSliceLimit),
             totalTokens: otherTotalTokens,
             share: totalModelTokens > 0 ? otherTotalTokens / totalModelTokens : 0,
+            model: null,
           },
         ]
       : [];

@@ -3,6 +3,7 @@ import type { AppUsageQueryResult } from "@zcode/contracts";
 import {
   buildAppUsageSnapshot,
   resolveTzOffsetMs,
+  resolveAppUsageWindow,
 } from "../src/zcode-protocol/usage-stats-builder.js";
 
 const DAY = 86_400_000;
@@ -31,13 +32,14 @@ function emptyResult(): AppUsageQueryResult {
     tools: [],
     days: [],
     dayModels: [],
+    favoriteModel: null,
   };
 }
 
 describe("buildAppUsageSnapshot", () => {
   it("computes summary, cache hit rate, error rates and pads heatmap days", () => {
-    const until = 7 * DAY; // tzOffset 0 → dayIndex 7 == until 当天
-    const since = until - 7 * DAY;
+    const until = 7 * DAY + DAY / 2;
+    const since = DAY;
     const result = emptyResult();
     result.totals = {
       totalTokens: 1000,
@@ -58,9 +60,24 @@ describe("buildAppUsageSnapshot", () => {
     };
     result.toolTotals = { toolCallCount: 20, toolErrorCount: 5 };
     result.models = [
-      { modelId: "a", totalTokens: 800, inputTokens: 640, outputTokens: 160, requestCount: 8 },
-      { modelId: "b", totalTokens: 200, inputTokens: 160, outputTokens: 40, requestCount: 2 },
+      {
+        providerId: "p",
+        modelId: "a",
+        totalTokens: 800,
+        inputTokens: 640,
+        outputTokens: 160,
+        requestCount: 8,
+      },
+      {
+        providerId: "p",
+        modelId: "b",
+        totalTokens: 200,
+        inputTokens: 160,
+        outputTokens: 40,
+        requestCount: 2,
+      },
     ];
+    result.favoriteModel = result.models[0];
     result.tools = [
       { toolName: "Read", callCount: 12, errorCount: 2, avgDurationMs: 50 },
       { toolName: "Bash", callCount: 8, errorCount: 3, avgDurationMs: 300 },
@@ -71,14 +88,15 @@ describe("buildAppUsageSnapshot", () => {
       { dayIndex: 7, totalTokens: 600, turnCount: 7, toolCallCount: 12 },
     ];
     result.dayModels = [
-      { dayIndex: 7, modelId: "a", totalTokens: 500 },
-      { dayIndex: 7, modelId: "b", totalTokens: 100 },
+      { dayIndex: 6, providerId: "p", modelId: "a", totalTokens: 300 },
+      { dayIndex: 6, providerId: "p", modelId: "b", totalTokens: 100 },
+      { dayIndex: 7, providerId: "p", modelId: "a", totalTokens: 500 },
+      { dayIndex: 7, providerId: "p", modelId: "b", totalTokens: 100 },
     ];
 
     const snapshot = buildAppUsageSnapshot(result, {
       range: "7d",
       timeZone: "UTC",
-      tzOffsetMs: 0,
       generatedAt: until,
       since,
       until,
@@ -100,9 +118,9 @@ describe("buildAppUsageSnapshot", () => {
     expect(snapshot.summary.favoriteModel?.modelId).toBe("a");
     expect(snapshot.summary.favoriteModel?.share).toBeCloseTo(0.8, 5);
 
-    // heatmap 覆盖 8 天（since..until inclusive），缺失日补 level 0
+    // 七个自然日，缺失日补零。
     const cells = snapshot.heatmap.weeks.flatMap((w) => w.days).filter((c) => c !== null);
-    expect(cells.length).toBe(8);
+    expect(cells.length).toBe(7);
     expect(snapshot.heatmap.maxTokens).toBe(600);
 
     // trend: until 当天有两个模型
@@ -133,7 +151,6 @@ describe("buildAppUsageSnapshot", () => {
     const snapshot = buildAppUsageSnapshot(result, {
       range: "all",
       timeZone: "UTC",
-      tzOffsetMs: 0,
       generatedAt: until,
       since: 0,
       until,
@@ -143,6 +160,118 @@ describe("buildAppUsageSnapshot", () => {
     expect(snapshot.summary.longestSessionMs).toBe(9_000);
     expect(snapshot.summary.longestStreakDays).toBe(3);
     expect(snapshot.summary.currentStreakDays).toBe(0);
+  });
+
+  it("uses natural-day windows across spring/fall DST and year boundaries", () => {
+    for (const [range, zone, now, expected] of [
+      ["7d", "America/New_York", "2026-03-10T12:00:00Z", "2026-03-04T05:00:00Z"],
+      ["7d", "America/New_York", "2026-11-03T12:00:00Z", "2026-10-28T04:00:00Z"],
+      ["today", "America/New_York", "2026-11-01T22:00:00Z", "2026-11-01T04:00:00Z"],
+      ["today", "Asia/Shanghai", "2026-01-01T02:00:00Z", "2025-12-31T16:00:00Z"],
+      ["30d", "UTC", "2026-01-03T13:00:00Z", "2025-12-05T00:00:00Z"],
+    ] as const) {
+      expect(resolveAppUsageWindow(range, zone, Date.parse(now))).toEqual({
+        since: Date.parse(expected),
+        until: Date.parse(now),
+      });
+    }
+  });
+
+  it("continues yesterday streak, selects earliest tied peak, separates providers and bounds all history", () => {
+    const result = emptyResult();
+    const until = Date.parse("2026-11-03T12:00:00Z");
+    const today = Math.floor(until / DAY);
+    result.days = [
+      { dayIndex: today - 2000, totalTokens: 50, turnCount: 1, toolCallCount: 0 },
+      { dayIndex: today - 2, totalTokens: 50, turnCount: 1, toolCallCount: 0 },
+      { dayIndex: today - 1, totalTokens: 30, turnCount: 1, toolCallCount: 0 },
+    ];
+    result.totals.totalTokens = 130;
+    result.models = [
+      {
+        providerId: "one",
+        modelId: "same",
+        totalTokens: 80,
+        inputTokens: 60,
+        outputTokens: 20,
+        requestCount: 2,
+      },
+      {
+        providerId: "two",
+        modelId: "same",
+        totalTokens: 50,
+        inputTokens: 40,
+        outputTokens: 10,
+        requestCount: 1,
+      },
+    ];
+    result.favoriteModel = result.models[0];
+    result.dayModels = [
+      { dayIndex: today - 2000, providerId: "two", modelId: "same", totalTokens: 50 },
+      { dayIndex: today - 2, providerId: "one", modelId: "same", totalTokens: 50 },
+      { dayIndex: today - 1, providerId: "one", modelId: "same", totalTokens: 30 },
+    ];
+    const options = { range: "all" as const, timeZone: "UTC", generatedAt: until, since: 0, until };
+    const snapshot = buildAppUsageSnapshot(result, options);
+    expect(snapshot.summary.currentStreakDays).toBe(2);
+    expect(snapshot.summary.peakDayDate).toBe(
+      new Date((today - 2000) * DAY).toISOString().slice(0, 10),
+    );
+    expect(snapshot.trendGranularity).toBe("month");
+    expect(snapshot.dailyModelUsage.length).toBeLessThan(70);
+    expect(
+      snapshot.dailyModelUsage
+        .flatMap((day) => day.models)
+        .reduce((sum, model) => sum + model.totalTokens, 0),
+    ).toBe(130);
+    expect(snapshot.heatmap.weeks.flatMap((week) => week.days).filter(Boolean)).toHaveLength(365);
+    expect(snapshot.summary.favoriteModel?.providerId).toBe("one");
+    const summary = buildAppUsageSnapshot(
+      { ...result, models: [], tools: [], dayModels: [] },
+      { ...options, summaryOnly: true },
+    );
+    expect(summary.summary).toEqual(snapshot.summary);
+    expect(summary.dailyModelUsage).toEqual([]);
+    expect(summary.heatmap.weeks).toEqual([]);
+  });
+
+  it("returns bounded zero data, null peak date and a full all-time activity year", () => {
+    const until = Date.parse("2026-07-10T12:00:00Z");
+    for (const range of ["today", "all"] as const) {
+      const snapshot = buildAppUsageSnapshot(emptyResult(), {
+        range,
+        timeZone: "UTC",
+        generatedAt: until,
+        ...resolveAppUsageWindow(range, "UTC", until),
+      });
+      expect(snapshot.summary.peakDayDate).toBeNull();
+      expect(snapshot.summary.currentStreakDays).toBe(0);
+      expect(snapshot.dailyModelUsage).toHaveLength(1);
+      expect(snapshot.heatmap.weeks.flatMap((week) => week.days).filter(Boolean)).toHaveLength(
+        range === "all" ? 365 : 1,
+      );
+    }
+  });
+
+  it("pads a full activity year for recent history and includes leap day", () => {
+    const until = Date.parse("2024-03-01T12:00:00Z");
+    const result = emptyResult();
+    result.days = [
+      { dayIndex: Math.floor(until / DAY), totalTokens: 10, turnCount: 1, toolCallCount: 0 },
+    ];
+    const snapshot = buildAppUsageSnapshot(result, {
+      range: "all",
+      timeZone: "UTC",
+      generatedAt: until,
+      since: 0,
+      until,
+    });
+    const cells = snapshot.heatmap.weeks.flatMap((week) => week.days).filter(Boolean);
+    expect(cells).toHaveLength(366);
+    expect(snapshot.heatmap.startDate).toBe("2023-03-02");
+    expect(snapshot.heatmap.endDate).toBe("2024-03-01");
+    expect(cells.at(0)?.totalTokens).toBe(0);
+    expect(cells.at(-1)?.totalTokens).toBe(10);
   });
 
   it("resolveTzOffsetMs returns a finite offset for a named zone", () => {

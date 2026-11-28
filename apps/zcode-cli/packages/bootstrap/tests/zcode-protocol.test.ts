@@ -48,6 +48,7 @@ import {
   v4ConversationSubscribeResultSchema,
   v4ConversationResyncResultSchema,
   v4UsageStatsResultSchema,
+  v4UsageDetailsResultSchema,
   workspaceConfigTopic,
 } from "@zcode/shared/zcode-protocol-v4";
 import {
@@ -1299,6 +1300,117 @@ describe("ZCodeProtocolAgentServer", () => {
     expect(result.timeZone).toBe("UTC");
     expect(result.source).toBe("agent-db");
     expect(result.models).toEqual([]);
+  });
+
+  it("serves v4 usage details through SQLite, validates both boundaries and forwards summaryOnly", async () => {
+    const store = await createSqliteSessionStore({ dbPath: ":memory:" });
+    try {
+      const sessionID = "usage-wire" as SessionId;
+      await store.createSession({
+        id: sessionID,
+        projectID: "usage-wire-project" as ProjectId,
+        slug: "usage-wire",
+        directory: workspace.workspacePath,
+        title: "Usage wire",
+        version: "1",
+      });
+      await store.recordModelUsage({
+        id: "usage-wire-attempt",
+        logicalRequestId: "usage-wire-request",
+        sessionID,
+        querySource: "session_title",
+        providerId: "wire-provider",
+        modelId: "same",
+        status: "completed",
+        startedAt: Date.now() - 1000,
+        inputTokens: 12,
+        outputTokens: 3,
+      });
+      const server = new ZCodeProtocolAgentServer({
+        createZCodeApp: (options) => createFakeApp(options),
+        cwd: workspace.workspacePath,
+        sessionStore: store,
+        version: "test-version",
+      });
+      const statsSpy = vi.spyOn(store, "queryAppUsage");
+      const summary = v4UsageStatsResultSchema.parse(
+        await requestResult(server, {
+          id: "usage-summary",
+          method: V4_METHODS.usageStats,
+          params: { range: "all", timeZone: "America/New_York", summaryOnly: true },
+        }),
+      );
+      expect(statsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          summaryOnly: true,
+          trendGranularity: "month",
+          timeZone: "America/New_York",
+        }),
+      );
+      expect(summary.summary.favoriteModel).toMatchObject({
+        providerId: "wire-provider",
+        modelId: "same",
+        totalTokens: 15,
+      });
+      expect(summary.summary.totalSessions).toBe(1);
+      expect(summary.models).toEqual([]);
+      const params = {
+        range: "all",
+        timeZone: "UTC",
+        providerId: "wire-provider",
+        modelId: "same",
+      };
+      const details = v4UsageDetailsResultSchema.parse(
+        await requestResult(server, {
+          id: "usage-projects",
+          method: V4_METHODS.usageDetails,
+          params,
+        }),
+      );
+      expect(details.level).toBe("project");
+      expect(details.items).toHaveLength(1);
+      expect(details.items[0]).toMatchObject({
+        totalTokens: 15,
+        requestCount: 1,
+        sessionCount: 1,
+        deleted: false,
+      });
+      const sessions = v4UsageDetailsResultSchema.parse(
+        await requestResult(server, {
+          id: "usage-sessions",
+          method: V4_METHODS.usageDetails,
+          params: { ...params, projectKey: details.items[0].key },
+        }),
+      );
+      expect(sessions.items[0].label).toBe("Usage wire");
+      for (const invalid of [
+        { ...params, limit: 101 },
+        { ...params, timeZone: "invalid-zone" },
+        { range: "all" },
+      ]) {
+        expect(
+          await server.handleMessage({
+            id: "invalid-usage",
+            method: V4_METHODS.usageDetails,
+            params: invalid,
+          }),
+        ).toHaveProperty("error");
+      }
+      vi.spyOn(store, "queryAppUsageDetails").mockResolvedValueOnce({
+        level: "project",
+        items: [{ key: "bad" }],
+        nextCursor: null,
+      } as never);
+      expect(
+        await server.handleMessage({
+          id: "invalid-output",
+          method: V4_METHODS.usageDetails,
+          params,
+        }),
+      ).toHaveProperty("error");
+    } finally {
+      store.close();
+    }
   });
 
   it("serves v4/conversation/usage keyed by sessionId", async () => {

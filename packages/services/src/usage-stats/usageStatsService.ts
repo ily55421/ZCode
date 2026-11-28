@@ -1,4 +1,6 @@
 import type {
+  AppUsageDetailsRequest,
+  AppUsageDetailsResult,
   ApiClient,
   AppUsageRequest,
   AppUsageSnapshot,
@@ -40,7 +42,7 @@ interface UsageStatsServiceDependencies {
   ) => Promise<UsageApiAuthorization | null>;
   env?: NodeJS.ProcessEnv;
   /** App Usage 经 ZCode Protocol 读取 agent 数据库真实统计。 */
-  zcodeAgentService: Pick<IZCodeAgentService, "getAppUsageStats">;
+  zcodeAgentService: Pick<IZCodeAgentService, "getAppUsageStats" | "getAppUsageDetails">;
   /**
    * 官方 Server MCP 额度的凭证来源（与 server MCP 调用同一套 5 个身份头）。
    * 缺省时 entitlement 快照不含 MCP 额度。
@@ -87,7 +89,11 @@ export function createUsageStatsService(
       return dependencies.zcodeAgentService.getAppUsageStats({
         range: request.range,
         timeZone: request.timeZone,
+        summaryOnly: request.summaryOnly,
       });
+    },
+    async getAppUsageDetails(request: AppUsageDetailsRequest): Promise<AppUsageDetailsResult> {
+      return dependencies.zcodeAgentService.getAppUsageDetails(request);
     },
     async getCodingPlanUsageSnapshot(
       request: CodingPlanUsageRequest,

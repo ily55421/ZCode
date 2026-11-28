@@ -173,10 +173,11 @@ export interface UsageStatsSnapshot {
 }
 
 // ── App Usage（agent 数据库真实统计）────────────────────────────────
-export const APP_USAGE_RANGES = ["all", "7d", "30d"] as const;
+export const APP_USAGE_RANGES = ["today", "7d", "30d", "all"] as const;
 export type AppUsageRange = (typeof APP_USAGE_RANGES)[number];
 
 export const appUsageFavoriteModelSchema = z.object({
+  providerId: z.string().nullable(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
   share: z.number(),
@@ -202,6 +203,7 @@ export const appUsageSummarySchema = z.object({
   longestSessionMs: z.number(),
   longestStreakDays: z.number(),
   peakDayTokens: z.number(),
+  peakDayDate: z.string().nullable(),
   favoriteModel: appUsageFavoriteModelSchema.nullable(),
 });
 
@@ -226,6 +228,7 @@ export const appUsageHeatmapSchema = z.object({
 });
 
 export const appUsageDailyModelItemSchema = z.object({
+  providerId: z.string().nullable(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
 });
@@ -236,6 +239,7 @@ export const appUsageDailyModelUsageSchema = z.object({
 });
 
 export const appUsageModelUsageSchema = z.object({
+  providerId: z.string().nullable(),
   modelId: z.string().nullable(),
   totalTokens: z.number(),
   inputTokens: z.number(),
@@ -256,6 +260,9 @@ export const appUsageSnapshotSchema = z.object({
   range: z.enum(APP_USAGE_RANGES),
   generatedAt: z.number(),
   timeZone: z.string(),
+  rangeStartDate: z.string(),
+  rangeEndDate: z.string(),
+  trendGranularity: z.enum(["day", "month"]),
   source: z.literal("agent-db"),
   summary: appUsageSummarySchema,
   heatmap: appUsageHeatmapSchema,
@@ -275,10 +282,67 @@ export type AppUsageToolUsage = z.infer<typeof appUsageToolUsageSchema>;
 export type AppUsageFavoriteModel = z.infer<typeof appUsageFavoriteModelSchema>;
 export type AppUsageSnapshot = z.infer<typeof appUsageSnapshotSchema>;
 
-export interface AppUsageRequest {
-  range: AppUsageRange;
-  timeZone?: string;
-}
+export const appUsageTimeZoneSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: value }).format(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Invalid IANA time zone");
+
+export const appUsageRequestSchema = z
+  .object({
+    range: z.enum(APP_USAGE_RANGES),
+    timeZone: appUsageTimeZoneSchema.optional(),
+    summaryOnly: z.boolean().optional(),
+  })
+  .strict();
+export type AppUsageRequest = z.infer<typeof appUsageRequestSchema>;
+
+export const appUsageDetailsRequestSchema = z
+  .object({
+    range: z.enum(APP_USAGE_RANGES),
+    timeZone: appUsageTimeZoneSchema.optional(),
+    providerId: z.string().nullable(),
+    modelId: z.string().nullable(),
+    projectKey: z.string().min(1).max(200).optional(),
+    search: z
+      .string()
+      .max(200)
+      .transform((value) => value.trim())
+      .optional(),
+    cursor: z.string().min(1).max(4096).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .strict();
+
+export const appUsageDetailsItemSchema = z
+  .object({
+    key: z.string(),
+    label: z.string().nullable(),
+    totalTokens: z.number(),
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+    requestCount: z.number(),
+    sessionCount: z.number(),
+    deleted: z.boolean(),
+  })
+  .strict();
+export const appUsageDetailsResultSchema = z
+  .object({
+    level: z.enum(["project", "session"]),
+    items: z.array(appUsageDetailsItemSchema).max(100),
+    nextCursor: z.string().nullable(),
+  })
+  .strict();
+export type AppUsageDetailsRequest = z.infer<typeof appUsageDetailsRequestSchema>;
+export type AppUsageDetailsItem = z.infer<typeof appUsageDetailsItemSchema>;
+export type AppUsageDetailsResult = z.infer<typeof appUsageDetailsResultSchema>;
 
 export interface CodingPlanUsageSnapshot {
   range: CodingPlanUsageRange;

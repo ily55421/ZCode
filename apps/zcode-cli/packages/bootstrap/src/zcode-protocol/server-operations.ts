@@ -1,3 +1,8 @@
+import {
+  v4UsageStatsResultSchema,
+  v4UsageDetailsParamsSchema,
+  v4UsageDetailsResultSchema,
+} from "@zcode/shared/zcode-protocol-v4";
 import { isAbsolute, relative, resolve } from "node:path";
 import { classifyLocalSessionDirectory } from "@zcode/adapters/config";
 import { resolveModelSelectionAtAdmission } from "../zcode-protocol-v4/commands/input-admission.js";
@@ -132,7 +137,7 @@ import {
   type ZCodeProtocolToolInputTransmissionState,
 } from "./server-types.js";
 import { createWorkspaceZCodeApp } from "./workspace-model-runtime.js";
-import { buildAppUsageSnapshot, resolveTzOffsetMs } from "./usage-stats-builder.js";
+import { buildAppUsageSnapshot, resolveAppUsageWindow } from "./usage-stats-builder.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
 import { createAppSessionControlBinding } from "../session-control/index.js";
@@ -2044,60 +2049,72 @@ export async function listSessionSubagents(
   };
 }
 
-const APP_USAGE_RANGE_DAYS: Record<string, number> = { "7d": 7, "30d": 30 };
-
 export async function getUsageStats(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {
   const params = parseParams(zcodeUsageStatsParamsSchema, rawParams ?? {});
-  const timeZone = params.timeZone ?? "UTC";
-  const until = Date.now();
-  const tzOffsetMs = resolveTzOffsetMs(timeZone, until);
-  const rangeDays = APP_USAGE_RANGE_DAYS[params.range] ?? 30;
-  const since = params.range === "all" ? 0 : until - rangeDays * 86_400_000;
-  const buildOptions = {
-    range: params.range,
-    timeZone,
-    tzOffsetMs,
-    generatedAt: until,
-    since,
-    until,
-  };
-
-  // SessionStorePort 与 UsageStorePort 是分离接口，但实际 store 同时实现两者；
-  // 沿用 core/usage-observability 的运行时收窄方式访问只读聚合方法。
+  const timeZone = params.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const generatedAt = Date.now();
+  const window = resolveAppUsageWindow(params.range, timeZone, generatedAt);
+  const buildOptions = { ...params, ...window, timeZone, generatedAt };
   const usageStore = context.deps.sessionStore as Partial<UsageStorePort> | undefined;
   if (!usageStore?.queryAppUsage) {
-    // 无 usage store（不应发生）：返回空快照而非抛错，便于 UI 显示空态。
-    return buildAppUsageSnapshot(
-      {
-        totals: {
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          reasoningTokens: 0,
-          cacheCreationTokens: 0,
-          cacheReadTokens: 0,
-          modelRequestCount: 0,
-          modelErrorCount: 0,
-          avgTimeToFirstTokenMs: null,
+    return v4UsageStatsResultSchema.parse(
+      buildAppUsageSnapshot(
+        {
+          totals: {
+            totalTokens: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            reasoningTokens: 0,
+            cacheCreationTokens: 0,
+            cacheReadTokens: 0,
+            modelRequestCount: 0,
+            modelErrorCount: 0,
+            avgTimeToFirstTokenMs: null,
+          },
+          turnTotals: {
+            totalSessions: 0,
+            totalTurns: 0,
+            avgTurnDurationMs: null,
+            longestSessionMs: 0,
+          },
+          toolTotals: { toolCallCount: 0, toolErrorCount: 0 },
+          models: [],
+          tools: [],
+          days: [],
+          dayModels: [],
+          favoriteModel: null,
         },
-        turnTotals: {
-          totalSessions: 0,
-          totalTurns: 0,
-          avgTurnDurationMs: null,
-          longestSessionMs: 0,
-        },
-        toolTotals: { toolCallCount: 0, toolErrorCount: 0 },
-        models: [],
-        tools: [],
-        days: [],
-        dayModels: [],
-      },
-      buildOptions,
+        buildOptions,
+      ),
     );
   }
+  const result = await usageStore.queryAppUsage({
+    ...window,
+    timeZone,
+    summaryOnly: params.summaryOnly,
+    trendGranularity: params.range === "all" ? "month" : "day",
+  });
+  return v4UsageStatsResultSchema.parse(buildAppUsageSnapshot(result, buildOptions));
+}
 
-  const result = await usageStore.queryAppUsage({ since, until, tzOffsetMs });
-  return buildAppUsageSnapshot(result, buildOptions);
+export async function getUsageDetails(
+  context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+) {
+  const params = parseParams(v4UsageDetailsParamsSchema, rawParams);
+  const timeZone = params.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const window = resolveAppUsageWindow(params.range, timeZone, Date.now());
+  const usageStore = context.deps.sessionStore as Partial<UsageStorePort> | undefined;
+  if (!usageStore?.queryAppUsageDetails) {
+    return v4UsageDetailsResultSchema.parse({
+      level: params.projectKey ? "session" : "project",
+      items: [],
+      nextCursor: null,
+    });
+  }
+  return v4UsageDetailsResultSchema.parse(
+    await usageStore.queryAppUsageDetails({ ...params, ...window, timeZone }),
+  );
 }
 
 export async function readSession(context: ZCodeProtocolAgentServerContext, rawParams: unknown) {

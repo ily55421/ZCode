@@ -410,6 +410,9 @@ import {
   v4ConversationUsageResultSchema,
   v4SessionsIndexSubscribeResultSchema,
   v4UsageStatsResultSchema,
+  v4UsageStatsParamsSchema,
+  v4UsageDetailsParamsSchema,
+  v4UsageDetailsResultSchema,
   v4SessionDataMeasureResultSchema,
   v4SessionDataPurgeResultSchema,
   v4WorkspaceConfigSubscribeResultSchema,
@@ -5002,8 +5005,17 @@ export function createZCodeAgentService(
       // 载荷同形；旧词消费清零，CLI 旧 case 留到旧词删除之时）。
       return active.client.request(
         V4_METHODS.usageStats,
-        { range: params.range, timeZone: params.timeZone },
+        v4UsageStatsParamsSchema.parse(params),
         v4UsageStatsResultSchema,
+      );
+    },
+    async getAppUsageDetails(params) {
+      const active = activeClientsByWorkspaceKey.values().next().value;
+      if (!active) throw new Error("no_active_workspace");
+      return active.client.request(
+        V4_METHODS.usageDetails,
+        v4UsageDetailsParamsSchema.parse(params),
+        v4UsageDetailsResultSchema,
       );
     },
 

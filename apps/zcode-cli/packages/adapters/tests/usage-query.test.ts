@@ -1,7 +1,8 @@
+import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createProjectId,
   createSessionId,
@@ -9,6 +10,11 @@ import {
   createTraceId,
   createTurnId,
 } from "@zcode/contracts";
+import type { AppUsageDetailsQueryInput } from "@zcode/contracts";
+import {
+  queryAppUsage,
+  queryAppUsageDetails,
+} from "../src/storage/session-store/repositories/usage.js";
 import { createSqliteSessionStore } from "../src/storage/index.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -94,7 +100,7 @@ describe("queryAppUsage", () => {
       const result = await store.queryAppUsage({
         since: now - 30 * DAY,
         until: now,
-        tzOffsetMs: 0,
+        timeZone: "UTC",
       });
 
       expect(result.totals.totalTokens).toBe(104);
@@ -249,7 +255,7 @@ describe("queryAppUsage", () => {
       const result = await store.queryAppUsage({
         since: 0,
         until: now,
-        tzOffsetMs: 0,
+        timeZone: "UTC",
       });
 
       expect(result.totals.totalTokens).toBe(170);
@@ -264,7 +270,7 @@ describe("queryAppUsage", () => {
       const recent = await store.queryAppUsage({
         since: now - 30 * DAY,
         until: now,
-        tzOffsetMs: 0,
+        timeZone: "UTC",
       });
       expect(recent.totals.totalTokens).toBe(40);
       expect(recent.turnTotals.totalTurns).toBe(1);
@@ -274,6 +280,401 @@ describe("queryAppUsage", () => {
     } finally {
       store.close();
       await rm(tempRoot, { force: true, recursive: true });
+    }
+  });
+});
+
+describe("App Usage precision and drilldown", () => {
+  it("separates providers, retries and model-only sessions and buckets historical DST correctly", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-usage-dst-"));
+    const store = await createSqliteSessionStore({ dbPath: join(root, "db.sqlite") });
+    const until = Date.parse("2026-11-03T12:00:00Z");
+    try {
+      for (const [index, startedAt] of [
+        "2026-03-08T04:30:00Z",
+        "2026-03-09T04:30:00Z",
+        "2026-11-01T03:30:00Z",
+        "2026-11-02T04:30:00Z",
+      ].entries()) {
+        const sessionID = createSessionId(`dst-${index}`);
+        await store.createSession({
+          id: sessionID,
+          projectID: createProjectId("dst"),
+          slug: `dst-${index}`,
+          directory: root,
+          title: "DST",
+          version: "1",
+        });
+        await store.recordModelUsage({
+          id: `dst-${index}`,
+          logicalRequestId: "same-logical-request",
+          attemptIndex: index,
+          sessionID,
+          querySource: "session_title",
+          providerId: index % 2 ? "other" : "primary",
+          modelId: "same",
+          status: "completed",
+          startedAt: Date.parse(startedAt),
+          inputTokens: 8,
+          outputTokens: 2,
+        });
+      }
+      const startedAt = Date.parse("2026-03-08T04:30:00Z");
+      for (const suffix of ["tool", "turn"]) {
+        const sessionID = createSessionId(`only-${suffix}`);
+        await store.createSession({
+          id: sessionID,
+          projectID: createProjectId("dst"),
+          slug: suffix,
+          directory: root,
+          title: suffix,
+          version: "1",
+        });
+      }
+      await store.upsertToolUsage({
+        id: "only-tool",
+        sessionID: createSessionId("only-tool"),
+        toolCallID: createToolCallId("only-tool"),
+        toolName: "Read",
+        status: "completed",
+        startedAt,
+      });
+      await store.upsertTurnUsage({
+        sessionID: createSessionId("only-turn"),
+        turnID: createTurnId("only-turn"),
+        status: "completed",
+        startedAt,
+      });
+      const result = await store.queryAppUsage({ since: 0, until, timeZone: "America/New_York" });
+      expect(result.totals.totalTokens).toBe(40);
+      expect(result.totals.modelRequestCount).toBe(4);
+      expect(result.turnTotals.totalSessions).toBe(6);
+      expect(result.turnTotals.totalTurns).toBe(1);
+      expect(
+        result.models.map((model) => [model.providerId, model.modelId, model.totalTokens]),
+      ).toEqual([
+        ["other", "same", 20],
+        ["primary", "same", 20],
+      ]);
+      expect(
+        result.days.map((day) => new Date(day.dayIndex * DAY).toISOString().slice(0, 10)),
+      ).toEqual(["2026-03-07", "2026-03-09", "2026-10-31", "2026-11-01"]);
+      const exclusive = await store.queryAppUsage({
+        since: Date.parse("2026-03-09T04:30:00Z"),
+        until: Date.parse("2026-11-01T03:30:00Z"),
+        timeZone: "UTC",
+      });
+      expect(exclusive.totals.modelRequestCount).toBe(1);
+    } finally {
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps null identities and project/workspace/unassigned buckets distinct", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-usage-null-"));
+    const dbPath = join(root, "db.sqlite");
+    const store = await createSqliteSessionStore({ dbPath });
+    const db = new DatabaseSync(dbPath);
+    try {
+      for (let index = 0; index < 4; index++) {
+        const sessionID = createSessionId(`unknown-${index}`);
+        await store.createSession({
+          id: sessionID,
+          projectID: createProjectId("placeholder"),
+          slug: `u-${index}`,
+          directory: "/private/same",
+          title: "Unknown",
+          version: "1",
+        });
+        db.prepare("update session set project_id = ?, workspace_id = ? where id = ?").run(
+          index === 0 ? "same-id" : "",
+          index === 1 ? "same-id" : index === 2 ? "other-id" : null,
+          sessionID,
+        );
+        // 历史 NOT NULL 身份列用空串表示缺失，wire 统一为 null。
+        await store.recordModelUsage({
+          id: `unknown-${index}`,
+          logicalRequestId: `unknown-${index}`,
+          sessionID,
+          querySource: "main_turn",
+          providerId: "",
+          modelId: "",
+          status: "completed",
+          startedAt: 1,
+          inputTokens: 10,
+        });
+      }
+      const result = await store.queryAppUsage({ since: 0, until: DAY, timeZone: "UTC" });
+      expect(result.models).toEqual([
+        {
+          providerId: null,
+          modelId: null,
+          totalTokens: 40,
+          inputTokens: 40,
+          outputTokens: 0,
+          requestCount: 4,
+        },
+      ]);
+      expect(result.dayModels[0]).toMatchObject({
+        providerId: null,
+        modelId: null,
+        totalTokens: 40,
+      });
+      const details = await store.queryAppUsageDetails({
+        range: "all",
+        since: 0,
+        until: DAY,
+        providerId: null,
+        modelId: null,
+      });
+      expect(details.items).toHaveLength(4);
+      expect(new Set(details.items.map((item) => item.key)).size).toBe(4);
+      expect(details.items.reduce((sum, item) => sum + item.totalTokens, 0)).toBe(
+        result.totals.totalTokens,
+      );
+      expect(
+        (
+          await store.queryAppUsageDetails({
+            range: "all",
+            since: 0,
+            until: DAY,
+            providerId: null,
+            modelId: "unknown",
+          })
+        ).items,
+      ).toEqual([]);
+    } finally {
+      db.close();
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("paginates scoped projects and sessions, searches literally, anonymizes soft deletions and reconciles", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-usage-details-"));
+    const dbPath = join(root, "db.sqlite");
+    const store = await createSqliteSessionStore({ dbPath });
+    const db = new DatabaseSync(dbPath);
+    const at = Date.parse("2026-07-10T12:00:00Z");
+    const request: AppUsageDetailsQueryInput = {
+      range: "7d",
+      timeZone: "UTC",
+      since: at - DAY,
+      until: at + DAY,
+      providerId: "p",
+      modelId: "same",
+      limit: 2,
+    };
+    try {
+      for (let index = 0; index < 28; index++) {
+        const sessionID = createSessionId(`detail-${index}`);
+        await store.createSession({
+          id: sessionID,
+          projectID: createProjectId(index < 25 ? "main" : `other-${index}`),
+          slug: `detail-${index}`,
+          directory: `C:\\private-${index}\\same-basename`,
+          title: `Session ${index} 100%`,
+          version: "1",
+        });
+        await store.recordModelUsage({
+          id: `detail-${index}`,
+          logicalRequestId: `detail-request-${index}`,
+          sessionID,
+          querySource: "main_turn",
+          providerId: "p",
+          modelId: "same",
+          status: "completed",
+          startedAt: at,
+          inputTokens: 8,
+          outputTokens: 2,
+        });
+        if (index === 24 || index === 27)
+          db.prepare("update session set time_deleted = ? where id = ?").run(at, sessionID);
+      }
+      const projects = [];
+      let cursor: string | undefined;
+      do {
+        const page = await store.queryAppUsageDetails({
+          ...request,
+          ...(cursor ? { cursor } : {}),
+        });
+        expect(page.level).toBe("project");
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        projects.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      expect(projects).toHaveLength(4);
+      expect(new Set(projects.map((item) => item.key)).size).toBe(4);
+      expect(projects.reduce((sum, item) => sum + item.totalTokens, 0)).toBe(280);
+      expect(projects.reduce((sum, item) => sum + item.requestCount, 0)).toBe(28);
+      expect(projects.filter((item) => item.deleted).map((item) => item.label)).toEqual([null]);
+      expect(projects.every((item) => item.label === null || item.label === "same-basename")).toBe(
+        true,
+      );
+      const mainProject = projects.find((item) => item.sessionCount === 25)!;
+      const projectKey = mainProject.key;
+      const sessions = [];
+      cursor = undefined;
+      do {
+        const page = await store.queryAppUsageDetails({
+          ...request,
+          projectKey,
+          limit: 7,
+          ...(cursor ? { cursor } : {}),
+        });
+        expect(page.level).toBe("session");
+        sessions.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      expect(sessions).toHaveLength(25);
+      expect(new Set(sessions.map((item) => item.key)).size).toBe(25);
+      expect(sessions.reduce((sum, item) => sum + item.totalTokens, 0)).toBe(
+        mainProject.totalTokens,
+      );
+      expect(sessions.find((item) => item.deleted)?.label).toBeNull();
+      const search = await store.queryAppUsageDetails({
+        ...request,
+        projectKey,
+        search: "100%",
+        limit: 100,
+      });
+      expect(search.items).toHaveLength(24);
+      expect(
+        (await store.queryAppUsageDetails({ ...request, projectKey, search: "Session 24" })).items,
+      ).toEqual([]);
+      expect(
+        (await store.queryAppUsageDetails({ ...request, projectKey, search: "' OR 1=1 --" })).items,
+      ).toEqual([]);
+      expect((await store.queryAppUsageDetails({ ...request, until: at })).items).toEqual([]);
+      expect((await store.queryAppUsageDetails({ ...request, providerId: "other" })).items).toEqual(
+        [],
+      );
+      const first = await store.queryAppUsageDetails(request);
+      expect(first.nextCursor).not.toBeNull();
+      for (const changed of [
+        { modelId: "else" },
+        { providerId: null },
+        { search: "same" },
+        { projectKey },
+        { range: "all" as const },
+        { since: 0 },
+        { timeZone: "Asia/Shanghai" },
+      ]) {
+        await expect(
+          store.queryAppUsageDetails({ ...request, ...changed, cursor: first.nextCursor! }),
+        ).rejects.toThrow("invalid_app_usage_cursor");
+      }
+      await expect(store.queryAppUsageDetails({ ...request, cursor: "bad" })).rejects.toThrow(
+        "invalid_app_usage_cursor",
+      );
+      await expect(store.queryAppUsageDetails({ ...request, limit: 101 })).rejects.toThrow();
+      await expect(
+        store.queryAppUsageDetails({ ...request, search: "x".repeat(201) }),
+      ).rejects.toThrow();
+      const expectedNext = await store.queryAppUsageDetails({
+        ...request,
+        cursor: first.nextCursor!,
+      });
+      // 新事实在首屏上界之后，后续页仍沿用首屏窗口。
+      const sessionID = createSessionId("detail-25");
+      await store.recordModelUsage({
+        id: "late",
+        logicalRequestId: "late",
+        sessionID,
+        querySource: "main_turn",
+        providerId: "p",
+        modelId: "same",
+        status: "completed",
+        startedAt: request.until + 1,
+        inputTokens: 999,
+      });
+      const next = await store.queryAppUsageDetails({
+        ...request,
+        until: request.until + DAY,
+        cursor: first.nextCursor!,
+      });
+      expect(next).toEqual(expectedNext);
+      db.prepare("delete from session where id = ?").run(createSessionId("detail-27"));
+      const afterDelete = await store.queryAppUsageDetails({ ...request, limit: 100 });
+      expect(afterDelete.items.reduce((sum, item) => sum + item.totalTokens, 0)).toBe(270);
+    } finally {
+      db.close();
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("uses indexed time windows at scale and summaryOnly skips unused model/tool/period queries", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-usage-scale-"));
+    const dbPath = join(root, "db.sqlite");
+    const store = await createSqliteSessionStore({ dbPath });
+    const db = new DatabaseSync(dbPath);
+    try {
+      const sessionID = createSessionId("scale");
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("scale"),
+        slug: "scale",
+        directory: root,
+        title: "scale",
+        version: "1",
+      });
+      db.prepare(`with recursive n(i) as (values(1) union all select i + 1 from n where i < 20000)
+        insert into model_usage(id, logical_request_id, session_id, query_source, provider_id, model_id, status, started_at, input_tokens, computed_total_tokens)
+        select 'scale-' || i, 'scale-' || i, ?, 'main_turn', 'p', 'm', 'completed', i * ?, 1, 1 from n`).run(
+        sessionID,
+        DAY,
+      );
+      const prepare = vi.spyOn(db, "prepare");
+      const request = {
+        since: 0,
+        until: 20001 * DAY,
+        timeZone: "UTC",
+        trendGranularity: "month" as const,
+      };
+      const full = await queryAppUsage(db, request);
+      expect(full.dayModels.length).toBeLessThan(700);
+      prepare.mockClear();
+      const summary = await queryAppUsage(db, { ...request, summaryOnly: true });
+      expect(summary.totals).toEqual(full.totals);
+      expect(summary.favoriteModel).toEqual(full.favoriteModel);
+      expect(summary.models).toEqual([]);
+      expect(summary.tools).toEqual([]);
+      expect(summary.dayModels).toEqual([]);
+      const sql = prepare.mock.calls.map(([query]) => query);
+      expect(sql.some((query) => query.includes("group by tool_name"))).toBe(false);
+      expect(sql.some((query) => query.includes("select app_usage_period"))).toBe(false);
+      expect(sql.filter((query) => query.includes("group by providerId, modelId"))).toHaveLength(1);
+      expect(sql.find((query) => query.includes("group by providerId, modelId"))).toContain(
+        "limit 1",
+      );
+      prepare.mockClear();
+      await queryAppUsageDetails(db, {
+        range: "all",
+        since: 0,
+        until: 20001 * DAY,
+        providerId: "p",
+        modelId: "m",
+        limit: 20,
+      });
+      const detailsSql = prepare.mock.calls[0][0];
+      expect(detailsSql).toContain("limit ?");
+      const plan = db
+        .prepare(`explain query plan ${detailsSql}`)
+        .all(0, 20001 * DAY, "p", "m", "", "", "", 21);
+      expect(
+        plan.some(
+          (row) =>
+            String(row.detail).includes("model_usage_started_model_idx") &&
+            String(row.detail).includes("SEARCH"),
+        ),
+      ).toBe(true);
+      prepare.mockRestore();
+    } finally {
+      db.close();
+      store.close();
+      await rm(root, { recursive: true, force: true });
     }
   });
 });
