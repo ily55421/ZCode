@@ -96,7 +96,28 @@ describe("模型调用轨迹查看器 E2E", () => {
     expect(initial.text).toContain("内容过滤");
     expect(initial.text).toContain("custom-e2e-finish");
     expect(initial.text).toContain("1.25s");
-
+    const callStats = await browser.execute(() => {
+      const first = document.querySelector<HTMLElement>('[data-trajectory-call-stat-row=""]');
+      return {
+        labels: Array.from(
+          first?.querySelectorAll<HTMLElement>("[data-trajectory-call-stat]") ?? [],
+        ).map((element) => element.dataset.trajectoryCallStat ?? ""),
+        text: first?.textContent ?? "",
+      };
+    });
+    expect(callStats.labels).toEqual(
+      expect.arrayContaining([
+        "started",
+        "ended",
+        "duration",
+        "text-tokens",
+        "tool-calls",
+        "model-interactions",
+      ]),
+    );
+    expect(callStats.text).toContain("~");
+    expect(callStats.text).toContain("工具调用 1");
+    expect(callStats.text).toContain("模型交互 1");
     // TRJ02：错误投影和工具元数据必须从真实 host 文件读取链路进入 UI。
     // 首屏同时包含 full→delta 与错误 payload，能直接区分“仅写 fixture”与 UI 投影成功。
 

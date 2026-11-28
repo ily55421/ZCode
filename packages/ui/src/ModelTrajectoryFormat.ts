@@ -18,3 +18,14 @@ export function formatTrajectoryDuration(durationMs: number): string {
   if (durationMs < 1000) return `${durationMs}ms`;
   return `${(durationMs / 1000).toFixed(durationMs < 10000 ? 2 : 1)}s`;
 }
+export function formatTrajectoryDateTimeWithSeconds(value: string, locale?: string): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return value || "—";
+  return new Date(time).toLocaleString(locale, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}

@@ -1,6 +1,9 @@
 import { buildEditCodeViewerSource } from "@/ToolCallBlocks/renderers/edit.js";
 import { CollapsedChangeSummary } from "@/ToolCallBlocks/renderers.js";
-import { SummaryGroupBoundaryContext } from "@/v4/conversationRowContext.js";
+import {
+  FullAssistantProcessContext,
+  SummaryGroupBoundaryContext,
+} from "@/v4/conversationRowContext.js";
 import { ConsecutiveSummaryGroup } from "@/ToolCallBlocks/ToolSummaryRow.js";
 import { useShallow } from "zustand/react/shallow";
 import { BotTopicPreparation } from "@/v4/BotTopicPreparation.js";
@@ -245,18 +248,19 @@ function useConversationAssistantWorkItems(
   context: ConversationRowRenderContext,
   stageTailIsRunning = false,
 ) {
-  const showReasoning = context.messageStreamShowReasoning === true;
+  const fullProcess = useContext(FullAssistantProcessContext);
+  const showReasoning = fullProcess || context.messageStreamShowReasoning === true;
   const firstReasoningRowId = context.messageStreamFirstReasoningRowId;
   return useMemo(
     () =>
       buildAssistantWorkRenderItems(rows, {
         messageStreamShowReasoning: showReasoning,
-        messageStreamShowTodos: context.messageStreamShowTodos,
+        messageStreamShowTodos: fullProcess || context.messageStreamShowTodos,
         ...(firstReasoningRowId !== undefined
           ? { messageStreamFirstReasoningRowId: firstReasoningRowId }
           : {}),
       }),
-    [firstReasoningRowId, rows, showReasoning, context.messageStreamShowTodos],
+    [firstReasoningRowId, rows, showReasoning, fullProcess, context.messageStreamShowTodos],
   );
 }
 
@@ -286,7 +290,14 @@ function ConversationAssistantWorkContent({
 }) {
   const { intl } = useZCodeIntl();
   const summaryBoundary = useContext(SummaryGroupBoundaryContext);
-  const groups = useMemo(() => groupConsecutiveAssistantSummaries(items), [items]);
+  const fullProcess = useContext(FullAssistantProcessContext);
+  const groups = useMemo(
+    () =>
+      fullProcess
+        ? items.map((item) => ({ key: item.key, items: [item] }))
+        : groupConsecutiveAssistantSummaries(items),
+    [items, fullProcess],
+  );
   const groupKeys = useContinuousGroupKeys(groups, (group) => ({
     kind: "summary",
     rowIds: group.items.map((item) => item.row.rowId),
@@ -550,6 +561,8 @@ function AssistantHistoryStatus({
   highspeedMeta,
   sourceCommandIds,
   collapsible = true,
+  fullProcess = false,
+  onFullProcessChange,
 }: {
   segment: ConversationTurnWorkSegment;
   open: boolean;
@@ -557,9 +570,18 @@ function AssistantHistoryStatus({
   highspeedMeta?: HighspeedMessageMeta;
   sourceCommandIds: readonly string[];
   collapsible?: boolean;
+  fullProcess?: boolean;
+  onFullProcessChange?: (open: boolean) => void;
 }) {
   const { intl, locale } = useZCodeIntl();
   const topicInterrupted = useBotTopicInterruption(sourceCommandIds);
+  const counts = useMemo(
+    () => ({
+      reasoning: segment.assistantWorkRows.filter((row) => row.kind === "reasoning").length,
+      tools: segment.assistantWorkRows.filter((row) => row.kind === "toolCall").length,
+    }),
+    [segment.assistantWorkRows],
+  );
   const durationLabel = formatConversationWorkDuration(
     segment.workStatus?.durationMs,
     intl,
@@ -580,12 +602,16 @@ function AssistantHistoryStatus({
         ? intl.formatMessage({ id: "chat.history.workingFor" }, { duration: durationLabel ?? "" })
         : durationLabel
           ? intl.formatMessage({ id: "chat.history.workedFor" }, { duration: durationLabel })
-          : intl.formatMessage({ id: "chat.history.worked" });
+          : intl.formatMessage({ id: "chat.history.durationUnknown" });
 
   const Status = collapsible ? CollapsibleTrigger : "span";
 
   return (
     <div
+      data-conversation-work-status=""
+      data-duration-ms={segment.workStatus?.durationMs}
+      data-reasoning-count={counts.reasoning}
+      data-tool-call-count={counts.tools}
       className={cn(
         "flex w-full flex-wrap items-center justify-between gap-2 border-b",
         highspeed ? "border-icon-purple/30 pb-3 pl-1" : "border-[var(--color-border)]/50 pb-2",
@@ -603,6 +629,9 @@ function AssistantHistoryStatus({
           data-highspeed-duration={highspeed ? "true" : undefined}
         >
           {label}
+          {segment.workStatus?.state === "interrupted"
+            ? ` ${durationLabel ?? intl.formatMessage({ id: "chat.history.durationUnknown" })}`
+            : ""}
         </span>
         {collapsible && !segment.assistantHistoryDefaultOpen ? (
           <ChevronRightIcon
@@ -614,6 +643,35 @@ function AssistantHistoryStatus({
           />
         ) : null}
       </Status>
+      <span className="ml-auto flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-ui-sm text-foreground-subtlest">
+        {counts.reasoning > 0 ? (
+          <span>
+            {intl.formatMessage({ id: "chat.history.reasoningCount" }, { count: counts.reasoning })}
+          </span>
+        ) : null}
+        {counts.tools > 0 ? (
+          <span>
+            {intl.formatMessage({ id: "chat.history.toolCallCount" }, { count: counts.tools })}
+          </span>
+        ) : null}
+        {onFullProcessChange && counts.reasoning + counts.tools > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-ui-sm"
+            data-conversation-full-process-trigger=""
+            aria-pressed={fullProcess}
+            onClick={() => onFullProcessChange(!fullProcess)}
+          >
+            {intl.formatMessage({
+              id: fullProcess
+                ? "chat.history.collapseFullProcess"
+                : "chat.history.expandFullProcess",
+            })}
+          </Button>
+        ) : null}
+      </span>
       {highspeed ? (
         <div className="ml-auto flex shrink-0 items-center gap-2 text-icon-purple">
           {savedDurationLabel ? (
@@ -717,6 +775,11 @@ function ConversationWorkSegmentFlow({
 }) {
   // 外层过程收纳由工作段独立控制，不能由内部工具分组隐藏入口或强制展开。
   const [historyOpen, setHistoryOpen] = useState(segment.assistantHistoryDefaultOpen);
+  const [fullProcess, setFullProcess] = useState(false);
+  const handleFullProcessChange = (nextOpen: boolean) => {
+    setFullProcess(nextOpen);
+    setHistoryOpen(nextOpen);
+  };
   const flowItemKeys = useContinuousGroupKeys(segment.flowItems, (item) =>
     item.kind === "userInput" || item.kind === "assistantText"
       ? { kind: item.kind, rowIds: [item.row.rowId], key: `${item.kind}:${item.row.rowId}` }
@@ -734,96 +797,110 @@ function ConversationWorkSegmentFlow({
     (item) => item.kind !== "userInput",
   );
   let historyChunkIndex = 0;
-  const open = turnRunning || segment.assistantHistoryDefaultOpen || historyOpen;
+  const open = fullProcess || turnRunning || segment.assistantHistoryDefaultOpen || historyOpen;
 
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={turnRunning || segment.assistantHistoryDefaultOpen ? undefined : setHistoryOpen}
-      // 外层 flex gap 不属于 Radix 测量的 content 高度，收起到 0 后会在
-      // display:none 的最后一帧再少 20px。普通兄弟用外边距保持原盒模型，history
-      // 的间距则放进动画层。
-      className="history-message flex flex-col [&>*+*:not([data-slot='collapsible-content'])]:mt-5"
-    >
-      {segment.flowItems.map((item, index) => {
-        const showHistoryStatus = shouldShowHistoryStatus && index === firstAssistantFlowItemIndex;
-        let content: React.ReactNode;
-
-        if (item.kind === "userInput") {
-          const userRow = (
-            <ConversationTurnRow
-              row={item.row}
-              context={context}
-              onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
-              editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
-            />
-          );
-          content = userRow;
-        } else if (item.kind === "assistantHistory") {
-          const chunkKey =
-            historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
-          historyChunkIndex += 1;
-          content = (
-            <ConversationAssistantWorkItems
-              rows={item.rows}
-              context={context}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-              historyContainer={{ chunkKey, open }}
-            />
-          );
-        } else if (item.kind === "assistantText") {
-          content = (
-            <ConversationTurnRow
-              row={item.row}
-              context={context}
-              onFork={item.latest && canForkLatestAssistant ? onFork : undefined}
-              onRetry={item.latest && canRetryLatestAssistant ? onRetry : undefined}
-              hideAssistantActions={!item.latest}
-              deferAssistantActions={item.latest}
-              assistantCopyText={item.latest ? assistantCopyText : undefined}
-              assistantPreviewCards={item.latest ? assistantPreviewCards : undefined}
-              assistantPreviewCardsAutoOpenKey={
-                item.latest ? assistantPreviewCardsAutoOpenKey : undefined
+    <FullAssistantProcessContext.Provider value={fullProcess}>
+      <Collapsible
+        open={open}
+        onOpenChange={
+          turnRunning || segment.assistantHistoryDefaultOpen
+            ? undefined
+            : (nextOpen) => {
+                setHistoryOpen(nextOpen);
+                if (!nextOpen) setFullProcess(false);
               }
-              assistantCodeCommentCards={item.latest ? assistantCodeCommentCards : undefined}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-            />
-          );
-        } else {
-          content = (
-            <ConversationAssistantWorkItems
-              rows={item.rows}
-              context={context}
-              assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
-            />
-          );
         }
+        // 外层 flex gap 不属于 Radix 测量的 content 高度，收起到 0 后会在
+        // display:none 的最后一帧再少 20px。普通兄弟用外边距保持原盒模型，history
+        // 的间距则放进动画层。
+        className="history-message flex flex-col [&>*+*:not([data-slot='collapsible-content'])]:mt-5"
+      >
+        {segment.flowItems.map((item, index) => {
+          const showHistoryStatus =
+            shouldShowHistoryStatus && index === firstAssistantFlowItemIndex;
+          let content: React.ReactNode;
 
-        return (
-          <Fragment key={flowItemKeys[index]}>
-            {showHistoryStatus ? (
-              <AssistantHistoryStatus
-                segment={segment}
-                open={open}
-                highspeed={highspeed}
-                highspeedMeta={highspeedMeta}
-                sourceCommandIds={sourceCommandIds}
+          if (item.kind === "userInput") {
+            const userRow = (
+              <ConversationTurnRow
+                row={item.row}
+                context={context}
+                onEdit={item.row.actions?.canEdit === true ? onEdit : undefined}
+                editWorkspaceRewindAvailability={editWorkspaceRewindAvailability}
               />
-            ) : null}
-            {content}
-          </Fragment>
-        );
-      })}
-      {shouldShowHistoryStatus && firstAssistantFlowItemIndex < 0 ? (
-        <AssistantHistoryStatus
-          segment={segment}
-          sourceCommandIds={sourceCommandIds}
-          open={open}
-          highspeed={highspeed}
-          highspeedMeta={highspeedMeta}
-        />
-      ) : null}
-    </Collapsible>
+            );
+            content = userRow;
+          } else if (item.kind === "assistantHistory") {
+            const chunkKey =
+              historyChunkIndex === 0 ? segment.key : `${segment.key}:chunk-${historyChunkIndex}`;
+            historyChunkIndex += 1;
+            content = (
+              <ConversationAssistantWorkItems
+                rows={item.rows}
+                context={context}
+                assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+                historyContainer={{ chunkKey, open }}
+              />
+            );
+          } else if (item.kind === "assistantText") {
+            content = (
+              <ConversationTurnRow
+                row={item.row}
+                context={context}
+                onFork={item.latest && canForkLatestAssistant ? onFork : undefined}
+                onRetry={item.latest && canRetryLatestAssistant ? onRetry : undefined}
+                hideAssistantActions={!item.latest}
+                deferAssistantActions={item.latest}
+                assistantCopyText={item.latest ? assistantCopyText : undefined}
+                assistantPreviewCards={item.latest ? assistantPreviewCards : undefined}
+                assistantPreviewCardsAutoOpenKey={
+                  item.latest ? assistantPreviewCardsAutoOpenKey : undefined
+                }
+                assistantCodeCommentCards={item.latest ? assistantCodeCommentCards : undefined}
+                assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+              />
+            );
+          } else {
+            content = (
+              <ConversationAssistantWorkItems
+                rows={item.rows}
+                context={context}
+                assistantCodeCommentProjectionEnabled={assistantCodeCommentProjectionEnabled}
+              />
+            );
+          }
+
+          return (
+            <Fragment key={flowItemKeys[index]}>
+              {showHistoryStatus ? (
+                <AssistantHistoryStatus
+                  segment={segment}
+                  open={open}
+                  highspeed={highspeed}
+                  highspeedMeta={highspeedMeta}
+                  sourceCommandIds={sourceCommandIds}
+                  fullProcess={fullProcess}
+                  onFullProcessChange={handleFullProcessChange}
+                />
+              ) : null}
+              {content}
+            </Fragment>
+          );
+        })}
+        {shouldShowHistoryStatus && firstAssistantFlowItemIndex < 0 ? (
+          <AssistantHistoryStatus
+            segment={segment}
+            sourceCommandIds={sourceCommandIds}
+            open={open}
+            highspeed={highspeed}
+            highspeedMeta={highspeedMeta}
+            fullProcess={fullProcess}
+            onFullProcessChange={handleFullProcessChange}
+          />
+        ) : null}
+      </Collapsible>
+    </FullAssistantProcessContext.Provider>
   );
 }
 

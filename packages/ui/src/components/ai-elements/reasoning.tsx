@@ -6,7 +6,7 @@
  */
 "use client";
 
-import { SummaryPreviewContext } from "@/v4/conversationRowContext.js";
+import { FullAssistantProcessContext, SummaryPreviewContext } from "@/v4/conversationRowContext.js";
 
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.js";
@@ -83,12 +83,15 @@ export const Reasoning = memo(
     ...props
   }: ReasoningProps) => {
     const preview = useContext(SummaryPreviewContext);
-    const isOpenControlled = preview || open !== undefined;
-    const [isOpen, setIsOpen] = useControllableState<boolean>({
+    const fullProcess = useContext(FullAssistantProcessContext);
+    const isOpenControlled = fullProcess || preview || open !== undefined;
+    const [localIsOpen, setIsOpen] = useControllableState<boolean>({
       defaultProp: defaultOpen,
       onChange: onOpenChange,
       prop: preview ? false : open,
     });
+    // 完整过程只派生可见状态，不能把原本非受控的思考块改成受控组件。
+    const isOpen = !preview && (fullProcess || localIsOpen);
     const [duration, setDuration] = useControllableState<number | undefined>({
       defaultProp: undefined,
       prop: durationProp,
@@ -332,7 +335,7 @@ export const ReasoningTrigger = memo(
             {intl.formatMessage({ id: "chat.reasoning.thought" })}
           </span>
           <span className="font-normal text-foreground-subtlest">
-            {intl.formatMessage({ id: "chat.reasoning.durationFewSeconds" })}
+            {intl.formatMessage({ id: "chat.history.durationUnknown" })}
           </span>
         </span>
       ) : (
@@ -429,6 +432,7 @@ export type ReasoningContentProps = ComponentProps<typeof CollapsibleContent> & 
 export const ReasoningContent = memo(
   ({ className, children, forceMount, variant = "default", ...props }: ReasoningContentProps) => {
     const { isOpen, shouldRenderContent } = useReasoning();
+    const fullProcess = useContext(FullAssistantProcessContext);
     const shouldRenderChildren = isOpen || shouldRenderContent || Boolean(forceMount);
     const {
       scrollRef,
@@ -452,7 +456,8 @@ export const ReasoningContent = memo(
             <div
               ref={scrollRef}
               className={cn(
-                "max-h-60 space-y-2 overflow-auto text-ui-base text-foreground-subtlest",
+                "space-y-2 text-ui-base text-foreground-subtlest",
+                fullProcess ? "max-h-none" : "max-h-60 overflow-auto",
                 // CUA Group 已提供清晰的父级边界；子思考继续显示左导线与缩进会形成重复层级。
                 variant === "default" && "ml-2 border-border border-l pl-3.5",
               )}

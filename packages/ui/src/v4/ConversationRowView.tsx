@@ -9,6 +9,7 @@ import {
   type ComponentProps,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -113,6 +114,7 @@ import {
 } from "@/lib/assistantCodeComment.js";
 import { resolveToolCallIdentity } from "@/lib/toolIdentity.js";
 import {
+  FullAssistantProcessContext,
   isConversationReasoningRowVisible,
   type ConversationRowRenderContext,
 } from "@/v4/conversationRowContext.js";
@@ -1776,6 +1778,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
 }) {
   // toolCall 行回接 ToolCallBlocks（execute/read/edit/... renderer 按
   // tool identity 分流）。适配 memo 按 row 引用：row.delta/upserted 换新对象才重建。
+  const fullProcess = useContext(FullAssistantProcessContext);
   const toolCallNode = useMemo(() => toolCallRowToLegacyNode(row), [row]);
   // workflow run 详情入口的门控：run 身份走 workflowRuns 投影（schema 里 toolCallId 就是
   // 「工具卡 → 详情页的关联键」），不从工具输出里读——v4 行的 output 只剩一句散文。
@@ -1914,7 +1917,7 @@ const ToolCallRowView = memo(function ToolCallRowView({
           workspacePath={context.workspacePath}
           theme={context.theme}
           codePreviewSettings={context.codePreviewSettings}
-          showTodoToolCalls={context.messageStreamShowTodos === true}
+          showTodoToolCalls={fullProcess || context.messageStreamShowTodos === true}
           onOpenCodeViewer={context.onOpenCodeViewer}
           onOpenFileLink={context.onOpenFileLink}
           onOpenBrowserUrl={context.onOpenBrowserUrl}
@@ -2032,6 +2035,7 @@ function ConversationRowViewImpl({
   reasoningContentVariant,
   userInputStatus,
 }: ConversationRowViewProps) {
+  const fullProcess = useContext(FullAssistantProcessContext);
   switch (row.kind) {
     case "userInput":
       return (
@@ -2063,7 +2067,7 @@ function ConversationRowViewImpl({
     case "reasoning":
       // 关闭“显示思考过程”只隐藏每轮后续 reasoning；首条 reasoning
       // 是该轮最小必要思考提示，必须由 turn 全序派生的 rowId 保留下来。
-      return isConversationReasoningRowVisible(row.rowId, context) ? (
+      return fullProcess || isConversationReasoningRowVisible(row.rowId, context) ? (
         <ReasoningRowView row={row} contentVariant={reasoningContentVariant} />
       ) : null;
     case "turnHeader":
@@ -2074,6 +2078,7 @@ function ConversationRowViewImpl({
       // 只在 ToolCallBlock 内返回 null 会留下空 RowShell 和多余间距；
       // 在行分发处按同一工具身份规则裁剪，设置关闭时不产生任何 Todo DOM。
       if (
+        !fullProcess &&
         context.messageStreamShowTodos !== true &&
         resolveToolCallIdentity({ toolName: row.toolName, kind: row.toolName }).family === "todo"
       ) {

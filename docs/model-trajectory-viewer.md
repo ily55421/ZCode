@@ -72,6 +72,10 @@ UI 层：
 - 后续主会话调用只展示相对上一条新增的非 assistant 消息（assistant 由上一条的 Output 呈现），避免重复刷历史。
 - 标题生成、compact、prompt enhance 等 sidecar 请求展示自己的完整 prompt，不套用主会话 delta。
 - 头部汇总调用次数、总 token、用到的模型；每张调用卡片的单行 Header 展示来源、finishReason、in/out token、耗时与时间。
+- 每张调用卡片的统计栏固定展示：`发起`（`startedAt`）、`结束（记录）`（`completedAt`，缺失显示 `—`）、`耗时`（优先 `durationMs`，缺失时由起止时间计算）、`Token（文本估算）`、`工具调用` 和 `模型交互`。
+- `Token（文本估算）`只统计该调用 request/response 中的 text 与 reasoning 文本，按每 4 个字符约 1 token 取整，并以 `~` 标记估算值；不把结构化工具参数冒充文本 Token。
+- `工具调用`统计该调用 response 中的 `toolCalls` 数量；`模型交互`表示该 Call Card 对应的一次模型请求，固定为 1。统计只读当前记录，不创建 UI 计数缓存。
+- 起止时间使用包含日期、时分秒的本地化格式；耗时沿用调用卡片的本地化紧凑单位。统计栏保持单行优先，窄面板允许换行但不隐藏字段。
 - 每张调用卡片头部显示来源 badge（如“主会话”“标题生成”“上下文压缩”“子代理”）。
 - 来源标题和 finish reason pill 除本地化展示文案外，还必须分别暴露稳定的
   `data-trajectory-source-kind` / `data-trajectory-query-source` 与

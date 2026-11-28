@@ -80,3 +80,24 @@ Windows 目录仍使用 `shell.openPath`；macOS Finder、WSL UNC 分支和手�
 
 正式 WDIO E2E 可在后续补 `VDP` 分组，用 replay fixture 构造 failed tool row 和 markdown
 本地文件链接，断言右侧 pane / 文件树真实打开。
+
+## 主对话耗时与完整过程
+
+- 本规则作用于主对话 `ConversationTurnGroup`，不能以模型轨迹查看器的统计替代。
+- 完成或中断的工作段入口显示已记录的工作时长，并显示该段原始 projection 中的思考段数与工具调用次数；不按显示设置过滤后的行计数。
+- 工作时长优先使用 CLI `activeMs`，其次使用已记录的起止时间；缺少记录时明确显示“耗时未记录”。历史耗时不能从当前 UI 时钟推算，也不能把整轮耗时当成某条思考耗时。
+- “展开完整过程”是工作段本地的显式查看操作，同时打开过程区、显示所有思考与 Todo 工具、取消连续摘要分组，并展开思考全文；取消思考正文的内部限高。工具仍使用原工具卡片及其详情入口，保持原始行序与工具身份，不复制业务数据。
+- 收起完整过程恢复常规显示设置、分组与折叠方式。此操作不修改全局设置，不触发模型请求。
+- 只有实际保存或 live 流返回的内容可展示；模型未返回的内部推理不能补造。单条思考没有 `durationMs` 且未观察到其 live 起止时，显示“耗时未记录”，不再显示模糊的“几秒”。
+
+```mermaid
+flowchart LR
+  CLI[CLI 权威行与时间事实] --> Projection[现有会话投影]
+  Projection --> Count[按工作段计数与耗时]
+  Projection --> Render[按原始行序渲染]
+  Toggle[用户展开完整过程] --> Local[工作段本地展示开关]
+  Local --> Render
+```
+
+浏览器验收入口：`packages/ui/test/browser/manual-review/pending/conversation-full-process.test.mjs`。
+覆盖桌面/390px、Zai 深浅主题、中英文、常规思考关闭后的全部过程、思考首尾全文、工具原序、准确工时、缺失时间的明确提示，以及重挂载后的固定工时。

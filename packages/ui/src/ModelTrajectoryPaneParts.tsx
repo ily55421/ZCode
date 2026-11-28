@@ -13,10 +13,11 @@ import { ModelTrajectoryErrorBlock } from "@/ModelTrajectoryErrorBlock.js";
 import {
   formatTrajectoryClockTime,
   formatTrajectoryDateTime,
+  formatTrajectoryDateTimeWithSeconds,
   formatTrajectoryDuration,
 } from "@/ModelTrajectoryFormat.js";
-import { trajectoryRoleTextClass } from "@/ModelTrajectoryRoleStyles.js";
 import { TrajectorySectionTitle } from "@/ModelTrajectorySectionTitle.js";
+import { trajectoryRoleTextClass } from "@/ModelTrajectoryRoleStyles.js";
 
 export { EmptyState, summarizeRecords } from "@/ModelTrajectoryPaneDetails.js";
 
@@ -61,7 +62,7 @@ export function CallCard({
             </Badge>
           ) : null}
         </span>
-        <CallMetadata record={record} usage={usage} />
+        <CallMetadata record={record} usage={usage} inputMessages={inputMessages} />
       </div>
 
       <div
@@ -375,26 +376,87 @@ function ResponseMessageRow({
   );
 }
 
+function estimateTextTokens(
+  record: ZCodeModelTrajectoryRecord,
+  inputMessages: ZCodeModelTrajectoryMessage[],
+): number {
+  let characters = 0;
+  for (const message of inputMessages) {
+    for (const part of message.parts) {
+      if (part.kind === "text" || part.kind === "reasoning") characters += part.text.length;
+    }
+  }
+  characters += record.response?.text?.length ?? 0;
+  characters += record.response?.reasoningText?.length ?? 0;
+  return Math.ceil(characters / 4);
+}
+
+function resolveRecordDurationMs(record: ZCodeModelTrajectoryRecord): number | undefined {
+  if (typeof record.durationMs === "number") return Math.max(0, record.durationMs);
+  if (!record.completedAt) return undefined;
+  const startedAt = Date.parse(record.startedAt);
+  const completedAt = Date.parse(record.completedAt);
+  if (Number.isNaN(startedAt) || Number.isNaN(completedAt)) return undefined;
+  return Math.max(0, completedAt - startedAt);
+}
+
 function CallMetadata({
   record,
   usage,
+  inputMessages,
 }: {
   record: ZCodeModelTrajectoryRecord;
   usage?: ZCodeModelTrajectoryUsage;
+  inputMessages: ZCodeModelTrajectoryMessage[];
 }) {
-  // token 数与时间按界面语言格式化（不跟系统语言）
-  const { locale } = useZCodeIntl();
-  const items: Array<{ text: string; title?: string }> = [];
+  const { locale, intl } = useZCodeIntl();
+  const durationMs = resolveRecordDurationMs(record);
+  const textTokens = estimateTextTokens(record, inputMessages);
+  const statistics: Array<{ key: string; label: string; value: string; title?: string }> = [
+    {
+      key: "started",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.started" }),
+      value: formatTrajectoryDateTimeWithSeconds(record.startedAt, locale),
+      title: record.startedAt,
+    },
+    {
+      key: "ended",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.ended" }),
+      value: record.completedAt
+        ? formatTrajectoryDateTimeWithSeconds(record.completedAt, locale)
+        : "—",
+      title: record.completedAt,
+    },
+    {
+      key: "duration",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.duration" }),
+      value: durationMs === undefined ? "—" : formatTrajectoryDuration(durationMs),
+    },
+    {
+      key: "text-tokens",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.textTokens" }),
+      value: `~${textTokens.toLocaleString(locale)}`,
+    },
+    {
+      key: "tool-calls",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.toolCalls" }),
+      value: String(record.response?.toolCalls.length ?? 0),
+    },
+    {
+      key: "model-interactions",
+      label: intl.formatMessage({ id: "modelTrajectory.stat.modelInteractions" }),
+      value: "1",
+    },
+  ];
+  const usageItems: Array<{ text: string; title?: string }> = [];
   if (typeof usage?.inputTokens === "number") {
-    items.push({ text: `IN ${usage.inputTokens.toLocaleString(locale)}` });
+    usageItems.push({ text: `IN ${usage.inputTokens.toLocaleString(locale)}` });
   }
   if (typeof usage?.outputTokens === "number") {
-    items.push({ text: `OUT ${usage.outputTokens.toLocaleString(locale)}` });
+    usageItems.push({ text: `OUT ${usage.outputTokens.toLocaleString(locale)}` });
   }
-  if (typeof record.durationMs === "number") {
-    items.push({ text: formatTrajectoryDuration(record.durationMs) });
-  }
-  items.push({
+  if (durationMs !== undefined) usageItems.push({ text: formatTrajectoryDuration(durationMs) });
+  usageItems.push({
     text: formatTrajectoryClockTime(record.startedAt, locale),
     title: record.startedAt,
   });
@@ -402,14 +464,27 @@ function CallMetadata({
   return (
     <span
       data-trajectory-call-metadata=""
-      className="ml-auto flex shrink-0 items-center gap-1 font-mono text-ui-xs text-foreground-subtlest"
+      className="ml-auto flex min-w-0 shrink-0 flex-col items-end gap-0.5 font-mono text-ui-xs text-foreground-subtlest"
     >
-      {items.map((item, index) => (
-        <span key={`${item.text}:${index}`} title={item.title}>
-          {index > 0 ? "· " : ""}
-          {item.text}
-        </span>
-      ))}
+      <span className="flex max-w-full flex-wrap justify-end gap-x-1 gap-y-0.5">
+        {usageItems.map((item, index) => (
+          <span key={`${item.text}:${index}`} title={item.title}>
+            {index > 0 ? "· " : ""}
+            {item.text}
+          </span>
+        ))}
+      </span>
+      <span
+        data-trajectory-call-stat-row=""
+        className="flex max-w-full flex-wrap justify-end gap-x-1 gap-y-0.5 text-foreground-subtlest"
+      >
+        {statistics.map((stat, index) => (
+          <span key={stat.key} data-trajectory-call-stat={stat.key} title={stat.title}>
+            {index > 0 ? "· " : ""}
+            {stat.label} {stat.value}
+          </span>
+        ))}
+      </span>
     </span>
   );
 }

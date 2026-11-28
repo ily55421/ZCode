@@ -241,3 +241,6 @@ export const SummaryGroupBoundaryContext = createContext<{
   taskRunning: boolean;
   tailRowId?: number;
 }>({ taskRunning: false });
+
+/** 工作段内显式查看完整过程；只控制展示，不保存另一份消息或修改全局设置。 */
+export const FullAssistantProcessContext = createContext(false);
