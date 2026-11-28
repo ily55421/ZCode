@@ -85,3 +85,10 @@ Temp/
 # 本地工具状态（命令计时、skill 学习队列），按机器变化，不入库。
 .knowstack/
 .agents/skills/.skill-learning/
+
+# 本机诊断与本地运行数据目录，按机器变化，不入库。
+# .tmp-native-diagnosis 是原生能力诊断的基线快照副本（约 1 万个文件），.zcode 是本地
+# 会话与运行数据；两者留在仓库里会让 git status 永远不干净，pre-push 的工作区检查
+# 因此无法通过，需要为推送临时搬走目录。
+.tmp-native-diagnosis/
+.zcode/
