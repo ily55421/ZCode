@@ -37,6 +37,7 @@ const FIXTURE_ROOT = resolve(
 );
 const PLUGINS = ["e2e-ext-status", "e2e-ext-hang", "e2e-ext-invalid", "e2e-ext-incompatible"];
 const STATUS_ITEM = "e2e-ext-status@inline/status";
+const FOOTER_ITEM = "e2e-ext-status@inline/footer";
 const READY_TEXT = "E2E ok";
 const HANG_TEXT = "E2E hang";
 const HANG_ITEM = "e2e-ext-hang@inline/hang";
@@ -174,6 +175,26 @@ async function waitForSlotText(itemId: string, text: string | null, timeout = 30
   });
 }
 
+async function readFooterDockLayout() {
+  return browser.execute((itemId) => {
+    const footer = document.querySelector<HTMLElement>('[data-testid="conversation-footer-slot"]');
+    const item = footer?.querySelector<HTMLElement>(`[data-extension-item="${itemId}"]`) ?? null;
+    const dock = footer?.closest<HTMLElement>('[data-v4-composer-dock="true"]') ?? null;
+    const composer = dock?.querySelector<HTMLElement>("[data-v4-composer-dock-content]") ?? null;
+    const footerRect = footer?.getBoundingClientRect();
+    const dockRect = dock?.getBoundingClientRect();
+    const composerRect = composer?.getBoundingClientRect();
+    return {
+      text: item?.textContent?.trim() ?? null,
+      mountedInDock: Boolean(footer && dock && footer.parentElement === dock),
+      lastDockChild: Boolean(footer && footer.parentElement?.lastElementChild === footer),
+      fullWidth: Boolean(footerRect && dockRect && footerRect.width >= dockRect.width - 1),
+      belowComposer: Boolean(
+        footerRect && composerRect && footerRect.top >= composerRect.bottom - 1,
+      ),
+    };
+  }, FOOTER_ITEM);
+}
 async function clickSlot(itemId: string): Promise<void> {
   await browser.execute(
     (testId, id) => {
@@ -298,6 +319,20 @@ describe("PLM-EXT-2A 扩展进程基础设施与插槽", () => {
     await setCurrentElectronRendererContentSize(1400, 900);
     await setPluginPresentation({ locale: "zh-CN", theme: "zai-light", width: 1400, height: 900 });
 
+    await browser.waitUntil(
+      async () => (await readFooterDockLayout()).text?.includes("E2E footer") === true,
+      {
+        timeout: 30000,
+        interval: 250,
+        timeoutMsg: "conversation.footer should publish its session-scoped value",
+      },
+    );
+    const footerLayout = await readFooterDockLayout();
+    evidence.conversationFooter = footerLayout;
+    expect(footerLayout.mountedInDock).toBe(true);
+    expect(footerLayout.lastDockChild).toBe(true);
+    expect(footerLayout.fullWidth).toBe(true);
+    expect(footerLayout.belowComposer).toBe(true);
     // (a) 激活后 composer.status 显示在用量圆环左边。
     await waitForSlotText(STATUS_ITEM, READY_TEXT, 60000);
     // 草稿没有用量数据时圆环不渲染；插槽紧挨模型控件组（圆环、模型选择器）之前。

@@ -48,6 +48,8 @@ Don't use when:
 - **Import restore is incomplete.** Fixing one `TS2304` can expose the next; re-read the import hunk and confirm every original named import survived reordering.
 - **Locale grep count mismatch.** Fewer than expected matches means a locale was skipped; the grep step is the cheapest guard.
 - **CRLF warnings.** `git diff --check` stderr full of `LF will be replaced by CRLF` still exits 0 — check the exit code, not stderr.
+- **Architecture gate can fail on unrelated files in the same workspace.** `pnpm architecture:check --changed` compares against `merge-base upstream origin/main` and reports the whole diff closure; a file you did not touch (e.g. `packages/services/src/extensions/windowHostExtensions.ts: 文件 827 行，超过上限 800 行`) still fails the gate. Record it as a repo-wide blocker, do not refactor unrelated files, and scope your pass claim to touched files.
+- **Desktop E2E can fail in onPrepare before your spec runs.** An unrelated change can break the renderer build with `[MISSING_EXPORT] Error: "RequestCompactionPolicySchema" is not exported by "../shared/src/zcode-protocol-v4/index.ts".`; the runner exits 1 during `pnpm --filter @zcode/desktop build:no-runtime-assets` and your E2E assertions never execute. Record the build failure verbatim and do not claim the spec passed.
 - **Silent E2E skip.** Claiming E2E coverage when only `typecheck:e2e` ran is misleading; the real replay needs a local Electron/E2E environment.
 
 ## Verification
@@ -56,6 +58,6 @@ All of the following must hold:
 - `pnpm typecheck` exits 0.
 - `pnpm exec oxlint <touched files>` prints `Found 0 warnings and 0 errors.`
 - `pnpm exec oxfmt --check <touched files>` prints `All matched files use the correct format.`
-- `pnpm architecture:check --changed` reports `violations: 0` and `new: 0`.
+- `pnpm architecture:check --changed` reports `violations: 0` and `new: 0`, OR the only violations are in files outside your touched set and are explicitly recorded as repo-wide blockers.
 - `git diff --check` exits 0 (LF/CRLF warnings acceptable).
 - When E2E specs changed: `pnpm --filter @zcode/desktop typecheck:e2e` exits 0.

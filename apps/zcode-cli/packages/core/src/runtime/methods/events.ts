@@ -30,6 +30,7 @@ import {
   persistWorkspaceCheckpointEntry,
   persistWorkspaceFileRewindEntry,
 } from "./workspace-checkpoint-persistence.js";
+import { recordRequestCompactionAttempt } from "../context-composition/state.js";
 
 const SESSION_EVENT_APPEND_SUMMARY_FLUSH_COUNT = 100;
 
@@ -102,6 +103,7 @@ export async function appendEvent(
   let phase = "event_store.append";
   try {
     const storedEvent = await this.eventStore.append(event);
+    recordRequestCompactionEvent(this, storedEvent);
     phase = "session_event.persist_durable";
     await persistDurableSessionEvent.call(this, storedEvent, traceContext);
     phase = "session_event.record_usage";
@@ -145,6 +147,26 @@ export async function appendEvent(
     }
     throw error;
   }
+}
+
+function recordRequestCompactionEvent(
+  runtime: AgentRuntimeInternal,
+  event: SessionEvent,
+): void {
+  if (event.type !== SessionEventType.ModelNetworkStatus) return;
+  const payload = event.payload as {
+    type?: string;
+    querySource?: string;
+    providerId?: string;
+    modelId?: string;
+  };
+  if (payload.type !== "model_request_started" || payload.querySource !== "main_turn") return;
+  if (typeof payload.providerId !== "string" || typeof payload.modelId !== "string") return;
+  recordRequestCompactionAttempt(runtime, {
+    eventId: String(event.id),
+    providerId: payload.providerId,
+    modelId: payload.modelId,
+  });
 }
 
 function recordSessionEventAppendAggregate(

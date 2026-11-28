@@ -41,6 +41,7 @@ export interface RuntimeMicrocompactResult {
 export function defaultCompactPhaseForTrigger(trigger: CompactTrigger): CompactPhase {
   switch (trigger) {
     case CompactTrigger.Auto:
+    case CompactTrigger.RequestLimit:
       return CompactPhase.PreRequest;
     case CompactTrigger.Reactive:
       return CompactPhase.Reactive;
@@ -55,6 +56,8 @@ export function defaultCompactReasonForTrigger(trigger: CompactTrigger): Compact
   switch (trigger) {
     case CompactTrigger.Auto:
       return CompactReason.ContextLimit;
+    case CompactTrigger.RequestLimit:
+      return CompactReason.RequestLimit;
     case CompactTrigger.Reactive:
       return CompactReason.ProviderOverflow;
     case CompactTrigger.Manual:

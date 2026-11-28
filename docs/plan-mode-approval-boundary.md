@@ -2,13 +2,14 @@
 
 ## 背景
 
-Plan mode 的 `ExitPlanMode` 是计划审阅边界：模型提交计划后，必须等待用户明确批准，才能退出 `plan` 并继续实施。
+Plan mode 的 `ExitPlanMode` 是计划批准边界：模型提交计划后，完全访问（`yolo`）自动批准并继续实施；其他权限模式等待用户明确批准。该规则同时适用于模型主动进入和用户预先开启的 Plan，不增加新的权限模式或确认选项。
 
 ## 语义
 
 - `EnterPlanMode` 可以无确认进入只读计划态。
-- `ExitPlanMode` 在 `plan` 模式下始终需要用户确认，包括从 `yolo` 进入 plan 的场景。
-- 用户批准 `ExitPlanMode` 后，runtime 才恢复到进入 plan 前的模式，并允许后续编辑。
+- `ExitPlanMode` 在 Plan 开启且当前基础权限是 `yolo` 时直接允许；旧 `mode=plan, prePlanMode=yolo` 使用同一规则。其他基础权限（包括 `guarded`）仍需审批；不能仅因曾经是 `yolo` 而自动批准当前已降级的权限。
+- Plan 未开启时拒绝 `ExitPlanMode`，显式 `planEnabled=false` 优先于旧 `mode=plan`。自动批准不绕过其他工具的交互、alwaysAsk 或 Plan 写入限制。
+- 自动或用户批准 `ExitPlanMode` 后，复用同一 handler 保存原始计划、关闭 Plan、保留当前基础权限并继续同一 turn。自动批准不调用 permission broker，不产生等待确认状态、伪造的 permission requested/resolved 事件或新用户消息。取消、计划文件写入失败和执行状态持久化失败的原有语义保持不变。
 - 用户拒绝 `ExitPlanMode` 且没有填写修改意见时，当前 turn 必须结束，session 保持 `plan` 模式，等待用户继续输入修改意见。
 - 用户在 `ExitPlanMode` 审批里填写修改意见时，runtime 保持 `plan` 模式，并把反馈持久化为一条真实、普通的 `user` message；`ExitPlanMode` 的工具结果只返回一条桥接说明，告诉模型用户反馈会跟随在下一条用户消息中。这样 UI / resume / provider-visible history 都把这段反馈当成用户新 query，而不是吞进工具结果，也不是展示成 turn steer 引导消息。
 
@@ -74,7 +75,23 @@ MCP 写工具、宿主 `node_repl` 的 `js`（可执行本机 Node 代码）在 
 
 ## 交互实现
 
-`ExitPlanMode` 仍然是模型调用的工具，runtime 仍然通过 permission broker 创建审批边界。为了让用户在审批弹窗里直接输入修改意见，`ExitPlanMode` 的 broker 实现复用 `AskUserQuestion` 的 `interaction/requestUserInput` 通道，而不是展示普通 `interaction/requestPermission`。
+`ExitPlanMode` 仍然是模型调用的工具。完全访问在权限 policy 直接放行，不进入 broker；需要人工审批的模式继续通过 permission broker 创建审批边界。为了让用户在审批弹窗里直接输入修改意见，`ExitPlanMode` 的 broker 实现复用 `AskUserQuestion` 的 `interaction/requestUserInput` 通道，而不是展示普通 `interaction/requestPermission`。
+
+```text
+EnterPlanMode → Runtime 开启 Plan（基础权限保持）
+ExitPlanMode → policy 校验当前 Plan + 基础权限
+                 ├─ Plan 关闭 → deny
+                 ├─ yolo → allow ────────────────────┐
+                 └─ 其他模式 → broker → 用户批准 ────┤
+                                                      ↓
+                handler 保存原始计划 → Runtime 持久化 execution_state
+                                     → 关闭 Plan、保留权限 → 同轮继续
+                                     → tool result / mode event
+                                       ├─ desktop continuous
+                                       └─ mobile replayable（同源 snapshot/gap）
+```
+
+Runtime 是执行状态唯一所有者；UI 不实现自动点击、计时批准或第二套权限状态。现有串行工具执行及事件序列维持幂等与迟到结果防护；已保存历史不回填，也不重新审批历史工具结果。
 
 - `approve` 映射为 permission `allow`。
 - 关闭弹窗映射为 permission `deny`，且不携带反馈，保持停止当前 turn 的旧行为。

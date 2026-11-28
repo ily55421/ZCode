@@ -70,7 +70,7 @@ import {
   registerPluginUiPaneSession,
   useOpenPluginUi,
 } from "@/plugin-ui/index.js";
-import { useExtensionWorkbenchPane } from "@/extension-slots/index.js";
+import { ConversationFooterSlot, useExtensionWorkbenchPane } from "@/extension-slots/index.js";
 import {
   getConversationShareErrorDetails,
   resolveConversationShareFallbackIssueCode,
@@ -6853,6 +6853,18 @@ export function SessionPane({
                     onLoadOlder={handleLoadOlder}
                     onLoadAllOlder={state.editPresentation ? undefined : handleLoadAllOlder}
                     turnNavigatorDirectoryRevision={state.turnNavigatorDirectoryRevision}
+                    bottomDockFooter={
+                      !compactForRemoteControl &&
+                      !remoteSessionId &&
+                      effectiveSessionId &&
+                      !(workspaceIdentity && isRemoteWorkspaceIdentity(workspaceIdentity)) ? (
+                        <ConversationFooterSlot
+                          workspacePath={workspacePath}
+                          workspaceIdentity={workspaceIdentity}
+                          sessionId={effectiveSessionId}
+                        />
+                      ) : null
+                    }
                     bottomDock={conversationBottomDock}
                     hideTurnNavigator={shareSelectionPanelVisible && !compactForRemoteControl}
                     backgroundScrollLocked={false}

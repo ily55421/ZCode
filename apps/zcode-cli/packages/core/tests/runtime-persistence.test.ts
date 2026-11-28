@@ -5011,7 +5011,11 @@ function createRecordingSessionStore(): RecordingSessionStore {
         tools: [],
         days: [],
         dayModels: [],
+        favoriteModel: null,
       };
+    },
+    async queryAppUsageDetails(input) {
+      return { level: input.projectKey ? "session" : "project", items: [], nextCursor: null };
     },
     async queryTaskUsage(input) {
       const records = modelUsages.filter((usage) => usage.sessionID === input.sessionID);

@@ -37,6 +37,7 @@ export function resolveModelRequestCapabilities(
   access: { type: string; mode?: string },
 ): NonNullable<Model["requestCapabilities"]> {
   return {
+    protocol: apiType as NonNullable<Model["requestCapabilities"]>["protocol"],
     toolSearch: resolveToolSearchCapability(apiType, access),
     // 只在 Anthropic Messages 协议把提醒并入 tool result；OpenAI 兼容协议保持独立的 user 消息。
     foldRemindersIntoToolResults: apiType === ANTHROPIC_MESSAGES_API_TYPE,

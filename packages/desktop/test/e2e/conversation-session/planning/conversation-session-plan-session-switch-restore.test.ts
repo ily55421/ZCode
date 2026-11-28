@@ -9,6 +9,7 @@ import {
   selectV4TaskById,
   sendV4Prompt,
   startNewV4Draft,
+  switchV4Mode,
   waitForV4ConversationState,
   waitForV4UserMessageContaining,
 } from "#e2e/helpers/v4-conversation";
@@ -33,6 +34,8 @@ describe("conversation session ExitPlanMode session switch restore", () => {
   it("切走期间完成 ExitPlanMode 参数后，切回无需 stop 即展示完整 plan", async function () {
     this.timeout(90_000);
     await prepareV4ConversationE2E();
+    // 原因：恢复目标是仍在等待手动审批的计划，yolo 不再产生此等待态。
+    await switchV4Mode("build");
 
     const prompt = [
       `${PROMPT_MARKER}: enter plan mode and request approval.`,

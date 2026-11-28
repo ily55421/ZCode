@@ -104,6 +104,7 @@ export async function runModelTextRequest(
     projectedOptions.traceContext,
     projectedOptions.events,
     {
+      querySource: projectedOptions.querySource,
       ...(projectedOptions.onModelNetworkStatus
         ? { onStatus: projectedOptions.onModelNetworkStatus }
         : {}),

@@ -304,6 +304,7 @@ export interface AgentRuntimeTurnMethods {
     events: SessionEvent[],
     options?: {
       persist?: boolean;
+      querySource?: string;
       onStatus?: (event: ModelNetworkStatusEvent) => void;
       streamRecovery?: ModelStreamRecoveryStatus;
     },

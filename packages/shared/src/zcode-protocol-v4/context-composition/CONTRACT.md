@@ -16,4 +16,5 @@
 - 修订号的唯一 owner 是 CLI 协议层 tracker；同一会话同一轮事件循环内的多次变更合并成一条通知，不用定时器。
 - 预演没有副作用：不落库、不写历史、不发请求、不让草稿变成持久会话。
 - existing-only：查询不为会话冷启动 CLI 或恢复会话；旧 CLI 的 method-not-found 在 App 侧当作 `null`。
+- native 请求次数压缩（API 1.5）：策略协议别名 `responses` / `chat-completions` 唯一映射到实际 adapter id；bootstrap 只拥有 owner/epoch/revision 准入，core 只拥有计数、协议匹配、压缩与状态。status 保留 `target` / `compactTarget`，并可选返回实际 adapter 与具体不匹配原因；compact model 必须匹配策略协议，不能硬编码 Responses。
 - 演进：线格式是 strict；新增字段或类别会让旧 App 解析失败，必须另起方法或能力位。

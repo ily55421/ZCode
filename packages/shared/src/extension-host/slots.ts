@@ -44,6 +44,8 @@ export interface ExtensionSlotDef {
 export const EXTENSION_SLOTS = {
   // 输入框工具栏，上下文用量圆环左边；只在设置了 text 时显示。点击执行扩展命令。
   "composer.status": { targets: ["command"], scope: "session", maxItemsPerPlugin: 1 },
+  // 对话 bottom dock 最底部的全宽会话统计；只在设置了 text 时显示。
+  "conversation.footer": { targets: ["command"], scope: "session", maxItemsPerPlugin: 1 },
   // 右侧面板「新标签页」启动页的「扩展」分区。点击打开扩展视图。
   "sidePane.launcher": { targets: ["view"], scope: "workspace", maxItemsPerPlugin: 5 },
   // 左侧导航「插件市场」之后，一个插件一项（§16.4）。点击在右侧面板打开扩展视图或 MCP App 页面。
@@ -75,8 +77,8 @@ export function isExtensionSlotId(value: string): value is ExtensionSlotId {
   return Object.hasOwn(EXTENSION_SLOTS, value);
 }
 
-/** 动态值长度上限：插槽是窄位置，长文案应放进扩展视图。 */
-export const SLOT_TEXT_MAX_LENGTH = 40;
+/** 动态值长度上限：窄插槽以宿主样式截断，底部统计行需要容纳多个紧凑指标。 */
+export const SLOT_TEXT_MAX_LENGTH = 160;
 export const SLOT_TOOLTIP_MAX_LENGTH = 200;
 
 /**

@@ -791,7 +791,11 @@ describe("tool contract declarations", () => {
     expect(enterPlanDescription).not.toContain("`grep`/Grep");
     expect(enterPlanDescription).toContain("AskUserQuestion");
     expect(enterPlanDescription).toContain("ExitPlanMode");
-    expect(enterPlanDescription).toContain("REQUIRES user approval");
+    expect(enterPlanDescription).toContain("does not require user confirmation");
+    expect(enterPlanDescription).toContain("Full access (yolo)");
+    expect(enterPlanDescription).toContain("may proceed directly");
+    expect(enterPlanDescription).not.toContain("REQUIRES user approval");
+    expect(enterPlanDescription).not.toContain("user should approve the approach");
     expect(enterPlanDescription).toContain(
       "Pure research/exploration tasks (use the Agent tool instead)",
     );
@@ -801,7 +805,10 @@ describe("tool contract declarations", () => {
     expect(exitPlanDescription).toContain("plan parameter");
     expect(exitPlanDescription).toContain("complete plan");
     expect(exitPlanDescription).toContain("Do NOT use AskUserQuestion");
-    expect(exitPlanDescription).toContain("ExitPlanMode inherently requests user approval");
+    expect(exitPlanDescription).toContain("Full access (yolo)");
+    expect(exitPlanDescription).toContain("automatically approved");
+    expect(exitPlanDescription).toContain("do not wait for confirmation");
+    expect(exitPlanDescription).not.toContain("ExitPlanMode inherently requests user approval");
     expect(exitPlanDescription).not.toContain("read the plan from the file");
     expect(exitPlanDescription).not.toContain("ExitPlanMode V2");
 

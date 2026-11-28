@@ -98,7 +98,7 @@
         "pathIncludes": "/messages",
         "bodyIncludes": [
           "toolu_e2e_plan_directory_exit_plan_mode",
-          "User has approved your plan",
+          "Plan approved",
           "E2E_PLAN_DIRECTORY_TITLE"
         ],
         "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]

@@ -65,6 +65,8 @@ export interface ComposerStatusSlotProps {
   sessionId: string | null | undefined;
 }
 
+export interface ConversationFooterSlotProps extends ComposerStatusSlotProps {}
+
 /** 一个要渲染的插槽条目：静态声明 ⊕ 运行状态 ⊕ 按作用域合并后的动态值。 */
 export interface ExtensionSlotEntry {
   item: StaticSlotItem;
@@ -92,6 +94,8 @@ export interface ComposerStatusSlotModel {
   /** 执行命令（命令全局 id），作用域为当前会话；失败只记日志。 */
   runCommand(commandId: string): void;
 }
+
+export interface ConversationFooterSlotModel extends ComposerStatusSlotModel {}
 
 export interface ExtensionLauncherModel {
   /** sidePane.launcher 的视图条目（已按作用域合并动态值并过滤 visible=false）。 */

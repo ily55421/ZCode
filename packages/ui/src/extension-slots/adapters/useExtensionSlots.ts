@@ -12,6 +12,7 @@ import {
 import {
   composerCommandScope,
   selectComposerStatusEntries,
+  selectConversationFooterEntries,
   selectExtensionProblems,
   selectLauncherViewItems,
 } from "@/extension-slots/domain/slotSelectors.js";
@@ -22,6 +23,8 @@ import {
 import type {
   ComposerStatusSlotModel,
   ComposerStatusSlotProps,
+  ConversationFooterSlotModel,
+  ConversationFooterSlotProps,
   ExtensionLauncherModel,
   ExtensionLauncherSectionProps,
 } from "@/extension-slots/contract.js";
@@ -105,6 +108,50 @@ export function useComposerStatusSlot({
       if (!service) return;
       void service.executeCommand({ commandId, scope }).catch((error: unknown) => {
         logger.lifecycle.warn("[extension-slots] command failed", {
+          commandId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      });
+    },
+    [scope, service],
+  );
+  return useMemo(() => (service ? { items, runCommand } : null), [items, runCommand, service]);
+}
+
+/** conversation.footer 的渲染模型：没有扩展门面时为 null。 */
+export function useConversationFooterSlot({
+  workspacePath,
+  workspaceIdentity,
+  sessionId,
+}: ConversationFooterSlotProps): ConversationFooterSlotModel | null {
+  const service = useExtensionsService();
+  const { table, snapshot, status } = useExtensionSlotsState(service, (state) => ({
+    table: state.table,
+    snapshot: state.snapshot,
+    status: state.status,
+  }));
+  const workspace = useMemo(
+    () =>
+      workspacePath ? { workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) } : null,
+    [workspacePath, workspaceIdentity],
+  );
+  const items = useMemo(
+    () =>
+      selectConversationFooterEntries(
+        { table, snapshot, status },
+        { workspace, sessionId: sessionId ?? null },
+      ),
+    [table, snapshot, status, workspace, sessionId],
+  );
+  const scope = useMemo(
+    () => composerCommandScope(workspace, sessionId ?? null),
+    [workspace, sessionId],
+  );
+  const runCommand = useCallback(
+    (commandId: string) => {
+      if (!service) return;
+      void service.executeCommand({ commandId, scope }).catch((error: unknown) => {
+        logger.lifecycle.warn("[extension-slots] footer command failed", {
           commandId,
           message: error instanceof Error ? error.message : String(error),
         });

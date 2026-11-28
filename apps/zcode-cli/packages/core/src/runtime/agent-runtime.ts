@@ -802,6 +802,12 @@ export interface AgentRuntime {
   ): () => void;
   /** 会话外部改了会影响组成的状态（换模型）：最近一次请求组成作废并通知。 */
   markContextCompositionChanged(): void;
+  /** Host owner registration applies without changing the session model or resetting request history. */
+  setRequestCompactionPolicy(
+    policy: import("@zcode/shared/zcode-protocol-v4").RequestCompactionPolicy | null,
+  ): void;
+  /** Read-only local native compaction status; revision is supplied by the protocol tracker. */
+  getRequestCompactionStatus(): import("@zcode/shared/zcode-protocol-v4").CompactionStatus;
   /** Bootstrap-owned lifecycle producers append only validated session events through this durable path. */
   appendEvent(event: SessionEvent, traceContext: TraceContext): Promise<void>;
   /**

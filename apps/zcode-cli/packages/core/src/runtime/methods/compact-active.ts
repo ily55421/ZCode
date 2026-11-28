@@ -90,7 +90,7 @@ import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-h
 import { recordModelUsageFact } from "./usage-observability.js";
 import { resetProjectMemoryRecall } from "../helpers/project-memory-recall.js";
 import { createRuntimeModel } from "./runtime-model.js";
-import { supersedeContextComposition } from "../context-composition/state.js";
+import { recordRequestCompactionBoundary, supersedeContextComposition } from "../context-composition/state.js";
 import { preserveCanonicalContextPrefix } from "./turn-output-token-continuation.js";
 import {
   applyRereadInstructionSources,
@@ -731,35 +731,7 @@ async function compactActiveConversationImpl(
         },
       );
 
-      const compactBoundaryEvent = this.createEvent(
-        SessionEventType.CompactBoundary,
-        compactBoundary,
-        turnTraceContext,
-      );
-      await this.appendEvent(compactBoundaryEvent, turnTraceContext);
-      events.push(compactBoundaryEvent);
-
-      const compactCompletedPayload = this.buildCompactTimelinePayload(compactTimeline, {
-        ...(maxAttempts > 1 ? { attempt, maxAttempts } : {}),
-        boundaryId: compactBoundary.boundaryId,
-        endedAt: Date.now(),
-        postCompactTokenCount: providerPostCompactTokenCount,
-        replace: true,
-        status: CompactTimelineStatus.Completed,
-        summaryMessageId,
-        tailStartMessageId: lastSummarizedMessageId,
-        truePostCompactTokenCount,
-      });
-      await persistCompactTimelineEvent(
-        this,
-        SessionEventType.CompactCompleted,
-        compactCompletedPayload,
-        turnTraceContext,
-        events,
-      );
-
-      // compaction 已提交：compact 有结果时替换还没提交的 startup / resume 结果；没有结果时保留，下一轮照常提交。
-      if (compactSessionStart.hasContext) discardPendingSessionStartContext(this);
+      // summary+boundary 已是权威提交点；先安装 live history，再发布可缺失的展示事件。
       this.latestConversationMessageId = summaryMessageId;
       this.messageHistory.replaceMessages(
         options.activeEntries
@@ -769,28 +741,67 @@ async function compactActiveConversationImpl(
             )
           : postCompactEntries,
       );
-      replaceReadFileStateAfterCompact(this.readFileState, fileRestore.readFileStateEntries);
-      if (instructionReread) {
-        applyRereadInstructionSources(this, instructionReread, compactModel);
-        // MEMORY.md 的读取状态与 runtime 持有的索引一致；必须在上面的整表替换之后写入。
-        if (instructionReread.memoryIndex) {
-          setReadFileStateEntry(
-            this.readFileState,
-            instructionReread.memoryIndex.readFileStateEntry,
-          );
+      recordRequestCompactionBoundary(this);
+      let entries: readonly RuntimeMessageEntry[] = postCompactEntries;
+      try {
+        if (compactSessionStart.hasContext) discardPendingSessionStartContext(this);
+        replaceReadFileStateAfterCompact(this.readFileState, fileRestore.readFileStateEntries);
+        if (instructionReread) {
+          applyRereadInstructionSources(this, instructionReread, compactModel);
+          if (instructionReread.memoryIndex) {
+            setReadFileStateEntry(
+              this.readFileState,
+              instructionReread.memoryIndex.readFileStateEntry,
+            );
+          }
         }
+        resetProjectMemoryRecall(this);
+        entries = (await clearPromptSnapshot(this, turnTraceContext))
+          ? rebuildContextPrefix(this, { model: compactModel, turnRequestEntries: postCompactEntries })
+          : postCompactEntries;
+        supersedeContextComposition(this, "compact");
+      } catch (error) {
+        this.logger?.warn("Compact post-commit context refresh failed", {
+          ...traceContextToLogContext(turnTraceContext),
+          error: error instanceof Error ? error.message : String(error),
+          event: "compact.post_commit.refresh_failed",
+          module: "core.runtime",
+        });
       }
-      resetProjectMemoryRecall(this);
-      // compaction 之后的窗口按当前代码重新组装 system：清掉 prompt 快照，并重建历史和
-      // 本轮请求的前缀，下一次主循环请求重新记录。不重建时旧 system 会被当成新快照记下来。
-      const entries = (await clearPromptSnapshot(this, turnTraceContext))
-        ? rebuildContextPrefix(this, {
-            model: compactModel,
-            turnRequestEntries: postCompactEntries,
-          })
-        : postCompactEntries;
-      supersedeContextComposition(this, "compact");
-
+      try {
+        const compactBoundaryEvent = this.createEvent(
+          SessionEventType.CompactBoundary,
+          compactBoundary,
+          turnTraceContext,
+        );
+        await this.appendEvent(compactBoundaryEvent, turnTraceContext);
+        events.push(compactBoundaryEvent);
+        const compactCompletedPayload = this.buildCompactTimelinePayload(compactTimeline, {
+          ...(maxAttempts > 1 ? { attempt, maxAttempts } : {}),
+          boundaryId: compactBoundary.boundaryId,
+          endedAt: Date.now(),
+          postCompactTokenCount: providerPostCompactTokenCount,
+          replace: true,
+          status: CompactTimelineStatus.Completed,
+          summaryMessageId,
+          tailStartMessageId: lastSummarizedMessageId,
+          truePostCompactTokenCount,
+        });
+        await persistCompactTimelineEvent(
+          this,
+          SessionEventType.CompactCompleted,
+          compactCompletedPayload,
+          turnTraceContext,
+          events,
+        );
+      } catch (error) {
+        this.logger?.warn("Compact committed but presentation events failed", {
+          ...traceContextToLogContext(turnTraceContext),
+          error: error instanceof Error ? error.message : String(error),
+          event: "compact.post_commit.events_failed",
+          module: "core.runtime",
+        });
+      }
       return {
         displayText: "Compacted",
         entries,

@@ -1,4 +1,5 @@
 import type { IDisposable } from "@zcode/rpc";
+import type { ZCodeTaskTokenUsageResult } from "@zcode/shared";
 import type { AppSessionRef } from "@zcode/session-control/contracts";
 import {
   EXTENSION_API_VERSION,
@@ -85,6 +86,10 @@ export interface SessionReads {
     call: CapabilityCallContext,
     input: SessionReadRowsInput,
   ): Promise<SessionReadRowsResult>;
+  getTokenUsage(
+    call: CapabilityCallContext,
+    input: SessionTargetInput,
+  ): Promise<ZCodeTaskTokenUsageResult>;
   onDidChangeList(call: CapabilityCallContext): CapabilitySubscription<SessionListEvent>;
   onDidChangeConversation(
     call: CapabilityCallContext,
@@ -709,6 +714,16 @@ export function createSessionReads(deps: SessionReadsDeps): SessionReads {
         // 原始错误文本可能带路径：日志与扩展都只拿错误码。
         logger.warn(undefined, `sessions.readRows failed (${describe(error)})`);
         throw new ExtensionError("unavailable", "the session rows are not available to read");
+      }
+    },
+    async getTokenUsage(call, input) {
+      const target = await resolve(call, input.sessionId, "sessions.getTokenUsage");
+      if (!deps.agent) throw new ExtensionError("unavailable", "token usage is unavailable");
+      try {
+        return await deps.agent.getTaskTokenUsage(target);
+      } catch (error) {
+        logger.warn(undefined, `sessions.getTokenUsage failed (${describe(error)})`);
+        throw new ExtensionError("unavailable", "the session token usage is unavailable");
       }
     },
     onDidChangeList: (call) => list.subscribe(call.pluginId),

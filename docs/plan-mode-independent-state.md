@@ -28,8 +28,9 @@ desktop continuous：直接应用实时同步
 mobile replayable：原有 snapshot/gap 恢复 -> 同一 Runtime，不创建新 owner
 ```
 
-Plan 优先于 yolo 的工具放行；ExitPlanMode 始终需要审批。批准只关闭 Plan、继续当前 Turn，
-不改权限、不发一条新用户消息。拒绝停止当前 Turn，反馈仍按已有用户消息路径继续规划。
+Plan 的写入限制优先于 yolo 的普通工具放行；ExitPlanMode 在当前基础权限为 yolo 时自动批准，
+其他权限仍需审批。自动批准复用同一退出路径，不创建权限请求或等待确认状态；批准只关闭 Plan、
+继续当前 Turn，不改权限、不发一条新用户消息。拒绝停止当前 Turn，反馈仍按已有用户消息路径继续规划。
 Goal 与 Plan 双向互斥。固定执行模型的 Guide 保持模型，但仍消费明确的权限和 Plan。
 已有规划／退出 reminder 只改触发依据，不改提示正文、MCS 或输出样式冻结机制。
 
@@ -54,5 +55,5 @@ Goal 与 Plan 双向互斥。固定执行模型的 Guide 保持模型，但仍�
 ## 必测
 
 Queue 真实事件投影与提升往返；原位编辑／重排／Guide 回退；yolo+Plan=false 正确执行，
-yolo+Plan=true 仍受限制并审批；Enter/Exit 工具的类型、Schema、权限、返回与反馈；冷恢复、
+yolo+Plan=true 仍受写入限制但退出计划自动批准；build/edit/guarded 保留计划审批；Enter/Exit 工具的类型、Schema、权限、返回与反馈；冷恢复、
 旧字段兼容、分支恢复；新任务默认关闭；批准和手动叉的竞态；桌面与手机重放隔离。

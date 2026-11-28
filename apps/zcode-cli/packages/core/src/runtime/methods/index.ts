@@ -21,6 +21,8 @@ import { subscribeEvents } from "./config.js";
 import {
   markContextCompositionChanged,
   subscribeContextCompositionChanged,
+  setRequestCompactionPolicy,
+  getRequestCompactionStatus,
 } from "../context-composition/state.js";
 import { getContextComposition } from "../context-composition/query.js";
 import { getSessionEventStore } from "./config.js";
@@ -240,6 +242,8 @@ export function installAgentRuntimeMethods(ctor: AgentRuntimeConstructor): void 
   proto.getContextComposition = getContextComposition;
   proto.subscribeContextCompositionChanged = subscribeContextCompositionChanged;
   proto.markContextCompositionChanged = markContextCompositionChanged;
+  proto.setRequestCompactionPolicy = setRequestCompactionPolicy;
+  proto.getRequestCompactionStatus = getRequestCompactionStatus;
   proto.getSessionEventStore = getSessionEventStore;
   proto.notifyExternalChildSessionEvent = notifyExternalChildSessionEvent;
   proto.createChildClientPorts = createChildClientPorts;

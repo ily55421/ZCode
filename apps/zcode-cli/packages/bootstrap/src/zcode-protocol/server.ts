@@ -9,7 +9,15 @@ import {
 } from "@zcode/shared";
 import { querySessionDebug } from "./session-debug.js";
 import { offPeakControlParamsSchema, offPeakControlResultSchema } from "@zcode/shared";
-import { getConversationContextComposition } from "./context-composition/index.js";
+import {
+  getConversationContextComposition,
+  getContextCompositionTracker,
+} from "./context-composition/index.js";
+import {
+  createRequestCompactionPolicyController,
+  getConversationCompactionStatus,
+  setConversationCompactionPolicy,
+} from "../request-compaction-policy/index.js";
 import { createNodeNetworkCapture } from "@zcode/shared/node";
 import { networkCaptureControlSchema, zcodeProtocolNotifications } from "@zcode/shared";
 import {
@@ -320,6 +328,7 @@ export class ZCodeProtocolAgentServer {
   private messageSink?: (message: ZCodeProtocolOutboundMessage) => void;
   private clientDisconnectError?: Error;
   private readonly context: ZCodeProtocolAgentServerContext;
+  private readonly defaultWorkspace: ZCodeWorkspaceRef;
   private readonly logger;
   private readonly pendingClientRequests = new Map<string, PendingClientRequest<unknown>>();
   private readonly pluginOperationControllers = new Map<string, AbortController>();
@@ -353,6 +362,11 @@ export class ZCodeProtocolAgentServer {
         deps.workspaceHookPolicyProvider ?? new InMemoryWorkspaceHookPolicyProvider(),
     };
     this.logger = createProtocolLogger(resolvedDeps);
+    const defaultWorkspacePath = resolvedDeps.cwd ?? process.cwd();
+    this.defaultWorkspace = {
+      workspaceKey: defaultWorkspacePath,
+      workspacePath: defaultWorkspacePath,
+    };
     this.context = {
       assertServing: () => this.runtimeResources.assertServing(),
       deps: resolvedDeps,
@@ -369,6 +383,7 @@ export class ZCodeProtocolAgentServer {
       requestClient: (method, params, resultSchema, options) =>
         this.requestClient(method, params, resultSchema, options),
       sessions: new Map<string, ZCodeProtocolSessionRecord>(),
+      requestCompactionPolicies: createRequestCompactionPolicyController(),
       // 交互应答登记表（broker 反向请求 × v4 resolveInteraction 命令的汇合点）。
       v4Interactions: new V4InteractionRegistry(
         resolveV4InteractionRegistryOptionsFromEnv(deps.env ?? process.env),
@@ -777,6 +792,25 @@ export class ZCodeProtocolAgentServer {
         return await getTaskTokenUsage(this.context, request.params);
       case V4_METHODS.conversationContextComposition:
         return await getConversationContextComposition(this.context, request.params);
+      case V4_METHODS.compactionPolicySet:
+        return setConversationCompactionPolicy(
+          {
+            ...this.context,
+            defaultWorkspace: this.defaultWorkspace,
+            log: (fact) => this.logger?.info("Request compaction policy registered", fact),
+          },
+          request.params,
+        );
+      case V4_METHODS.conversationCompactionStatus:
+        return getConversationCompactionStatus(
+          {
+            ...this.context,
+            defaultWorkspace: this.defaultWorkspace,
+            contextRevision: (sessionId) =>
+              getContextCompositionTracker(this.context).revision(sessionId),
+          },
+          request.params,
+        );
       // 项目数据彻底删除：不经 v4Gateway 会话投影，直接操作本进程的 store 与会话注册表。
       case V4_METHODS.sessionDeletionPreview:
         return previewSessionDeletion(this.context, request.params);
@@ -999,6 +1033,8 @@ export class ZCodeProtocolAgentServer {
           // plugins/overview 认识 includeExtensionSummary，并按它在商店信息里带扩展摘要
           // （docs/design/v2/plugin-compat.md「Extension summary」）。
           pluginExtensionSummary: true,
+          // Host 只有看到能力位才调用 workspace 压缩策略与 existing-only 状态查询。
+          requestCompactionPolicy: true,
         };
       }
       case zcodeProtocolMethods.pluginsMarketplaceAdd:

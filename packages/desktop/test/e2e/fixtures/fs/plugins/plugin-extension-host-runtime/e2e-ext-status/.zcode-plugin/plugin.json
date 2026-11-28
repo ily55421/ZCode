@@ -26,6 +26,13 @@
         "target": { "command": "bump" }
       }
     ],
+    "conversation.footer": [
+      {
+        "id": "footer",
+        "title": { "zh-CN": "E2E 底栏", "en-US": "E2E footer" },
+        "target": { "command": "refresh-footer" }
+      }
+    ],
     "sidePane.launcher": [
       { "id": "open-panel", "target": { "view": "panel" } },
       { "id": "broken", "target": { "view": "missing" } }

@@ -42,6 +42,7 @@ import { stageSessionStartContext } from "./hooks.js";
 import { collectPreviousRuntimeAgentInterruptions } from "./background-notifications.js";
 import { isSubagentDispatchToolName } from "../../tool/compat.js";
 import { createTotalTokensBudgetState } from "../helpers/total-tokens-budget.js";
+import { restoreRequestCompactionHistory } from "../context-composition/state.js";
 
 /**
  * fork 子会话在 fork 提示之后还没有输入时，SessionStart 用 fork，之后用 resume。
@@ -222,6 +223,8 @@ export async function resumeFromStore(
   await restoreWorkspaceCheckpointEntries(this, traceContext);
   await restoreWorkspaceFileRewindEntries(this, traceContext);
   const restoredEvents = await this.eventStore.getEvents(this.sessionId);
+  // Native compaction 的 local counter 从已持久化的真实 attempt 与 compact boundary 重建。
+  restoreRequestCompactionHistory(this, restoredEvents, activeMessages);
   const restoredModeEvents = restoredEvents.filter(
     (event) =>
       event.type === SessionEventType.SessionCreated ||

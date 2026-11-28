@@ -22,7 +22,7 @@ const EXIT_MARKER = "E2E_PLAN_APPROVAL_PRIMARY_SUBMIT_EXIT_PLAN";
 const PLAN_MARKER = "E2E_PLAN_APPROVAL_PRIMARY_SUBMIT_PLAN_BODY";
 const APPROVED_PLAN_TEXT = `${PLAN_MARKER}: verify footer submit approves an unchanged plan.`;
 const EXIT_TOOL_CALL_ID = "toolu_e2e_plan_approval_primary_submit_exit";
-const APPROVED_MESSAGE = "User has approved your plan";
+const APPROVED_MESSAGE = "Plan approved";
 const DENIED_MESSAGE = "The plan was not approved by the user.";
 
 let createdPlanFilePath: string | null = null;
@@ -41,7 +41,8 @@ describe("conversation session plan approval primary submit", () => {
     // Bug 根因：formal case 仍从 legacy store 读 session/运行态，
     // V4 pane 转正后这些证据不再是权威投影。
     await prepareV4ConversationE2E();
-    await switchV4Mode("yolo");
+    // 原因：yolo 下 ExitPlanMode 自动批准；footer 手动审批回归必须显式使用 build。
+    await switchV4Mode("build");
 
     const runId = Date.now();
     const prompt = [
@@ -86,12 +87,12 @@ describe("conversation session plan approval primary submit", () => {
     );
     await waitForToolCallBlockByToolName("ExitPlanMode", 60_000);
     await waitForPlanApprovalDialog(60_000);
-    // Todo151：工具进入直接开启草稿标记，不能把原有完全访问权限改成 plan/build。
+    // Todo151：工具进入只开启 Plan 标记，不能改写当前 build 权限。
     await browser.waitUntil(async () => (await getV4ConfigProjection()).planEnabled === true, {
       timeout: 10000,
       timeoutMsg: "EnterPlanMode 结果未开启输入框 Plan 标记",
     });
-    expect((await getV4ConfigProjection()).mode).toBe("yolo");
+    expect((await getV4ConfigProjection()).mode).toBe("build");
     expect(await readPlanApprovalCustomInputSemantics()).toEqual({
       tagName: "TEXTAREA",
       rows: "1",
@@ -114,7 +115,7 @@ describe("conversation session plan approval primary submit", () => {
       timeout: 10000,
       timeoutMsg: "批准结果未清除输入框 Plan 标记",
     });
-    expect((await getV4ConfigProjection()).mode).toBe("yolo");
+    expect((await getV4ConfigProjection()).mode).toBe("build");
 
     const planFileContent = await waitForPlanFileContent(createdPlanFilePath, 30_000);
     expect(planFileContent).toBe(APPROVED_PLAN_TEXT);

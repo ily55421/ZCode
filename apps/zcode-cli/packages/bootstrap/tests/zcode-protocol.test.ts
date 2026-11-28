@@ -190,6 +190,22 @@ describe("conditional session close", () => {
 });
 
 describe("ZCodeProtocolAgentServer", () => {
+  it("advertises request compaction policy support to capability-gated hosts", async () => {
+    const server = new ZCodeProtocolAgentServer({
+      createZCodeApp: (options) => createFakeApp(options),
+      cwd: workspace.workspacePath,
+      version: "test-version",
+    });
+
+    await expect(
+      requestResult(server, {
+        id: "runtime-capabilities-compaction",
+        method: zcodeProtocolMethods.runtimeCapabilities,
+        params: {},
+      }),
+    ).resolves.toMatchObject({ requestCompactionPolicy: true });
+  });
+
   it("所有 Entry 都不再接受旧 Workspace Provider 写协议", async () => {
     const server = new ZCodeProtocolAgentServer({
       createZCodeApp: (options) => createFakeApp(options),

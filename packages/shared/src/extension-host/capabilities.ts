@@ -24,6 +24,12 @@ import {
   waitSessionsResultSchema,
 } from "@zcode/session-control/contracts";
 import { contextCompositionSchema } from "#src/zcode-protocol-v4/context-composition/contract.js";
+import {
+  CompactionStatusSchema,
+  RequestCompactionPolicySchema,
+  SetCompactionPolicyResultSchema,
+} from "@zcode/shared/zcode-protocol-v4";
+import { zcodeTaskTokenUsageResultSchema } from "#src/zcode-protocol/index.js";
 import { EXTENSION_ERROR_CODES, type ExtensionError } from "#src/extension-host/errors.js";
 import {
   extensionGrantSchema,
@@ -57,7 +63,7 @@ import {
   sessionSetPermissionModeInputSchema,
   sessionSetPermissionModeResultSchema,
 } from "#src/extension-host/interactions.js";
-import { scopeInputSchema } from "#src/extension-host/slots.js";
+import { scopeInputSchema, workspaceRefSchema } from "#src/extension-host/slots.js";
 import {
   workbenchSessionSchema,
   workbenchStartDraftInputSchema,
@@ -109,6 +115,27 @@ export const EXTENSION_CAPABILITIES = {
       revision: z.number().int().nonnegative(),
     }),
     backend: "pump",
+    grant: "none",
+  },
+  // API 1.5：工作区级 native 压缩策略。owner/epoch 由 Host 注入，扩展只提供 revision 与策略；
+  // 计数、匹配、压缩和状态仍由 CLI 持有，Host 不复制第二份状态。
+  "context.setCompactionPolicy": {
+    kind: "call",
+    input: z.strictObject({
+      workspace: workspaceRefSchema,
+      revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      policy: RequestCompactionPolicySchema.nullable(),
+    }),
+    output: SetCompactionPolicyResultSchema,
+    backend: "service",
+    grant: "sessions.write",
+  },
+  // 与 context.get 相同：只读、existing-only；没有本机会话或旧 CLI 时返回 null。
+  "context.getCompactionStatus": {
+    kind: "call",
+    input: z.strictObject({ sessionId: sessionIdSchema }),
+    output: CompactionStatusSchema.nullable(),
+    backend: "service",
     grant: "none",
   },
   // 生成速率（§10）：只统计主轮请求。
@@ -229,6 +256,15 @@ export const EXTENSION_CAPABILITIES = {
     backend: "service",
     grant: "sessions.read",
     protocol: "rows",
+  },
+  // 会话累计 Token 只读查询：复用 Agent 的 conversation/usage，不在扩展进程复制累计状态。
+  "sessions.getTokenUsage": {
+    kind: "call",
+    input: sessionTargetInputSchema,
+    output: zcodeTaskTokenUsageResultSchema,
+    backend: "service",
+    grant: "sessions.read",
+    protocol: "sessions",
   },
   // 列表泵：Window Host 控制器的投影（与侧栏、手机同一份）。第一个事件是 snapshot，之后是 delta。
   "sessions.onDidChangeList": {

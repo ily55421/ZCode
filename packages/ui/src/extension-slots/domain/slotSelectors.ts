@@ -92,9 +92,19 @@ export function selectComposerStatusEntries(
   );
 }
 
+/** conversation.footer 只在设置了 text 时显示；宿主负责全宽底栏布局。 */
+export function selectConversationFooterEntries(
+  sources: ExtensionSlotsSources,
+  scope: SlotRenderScope,
+): ExtensionSlotEntry[] {
+  return selectSlotEntries(sources, "conversation.footer", scope).filter(({ value }) =>
+    Boolean(value.text),
+  );
+}
+
 /**
  * 输入框里调命令的作用域：当前会话（草稿为预热会话）；没有会话时为工作区；都没有时为 App。
- * composer.status 的点击与 composer.mention 的查询共用。
+ * composer.status、conversation.footer 与 composer.mention 的查询共用。
  */
 export function composerCommandScope(
   workspace: WorkspaceRef | null,

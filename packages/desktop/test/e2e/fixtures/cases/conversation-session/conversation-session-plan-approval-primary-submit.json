@@ -9,6 +9,14 @@
   "fileFixtures": [],
   "requests": [
     {
+      "id": "plan-approval-primary-submit-title",
+      "description": "Upstream e2e title generation 的固定辅助响应，避免标题生成请求误命中业务 case fixture。",
+      "kind": "common",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "隔离 replay 显式提供标题辅助响应，人工计划审批仍通过真实产品链路执行。"
+    },
+    {
       "id": "upstream-plan-approval-primary-submit-enter-plan-call",
       "description": "首轮请求返回 EnterPlanMode，进入 plan mode。",
       "kind": "main",

@@ -306,6 +306,8 @@ export interface ConversationTimelineProps {
   turnNavigatorDirectoryRevision?: number;
   /** 与旧 ChatView 对齐：composer dock 属于同一个滚动视口，sticky 到滚动容器底部。 */
   bottomDock?: ReactNode;
+  /** 会话扩展统计，位于 composer 之后；不改变输入框本身高度回报。 */
+  bottomDockFooter?: ReactNode;
   /** 分享选择面板所在的共享父容器；用于把 dock 的真实位置写入同一坐标系。 */
   selectionPanelLayoutContainerRef?: { current: HTMLElement | null };
   /**
@@ -397,6 +399,7 @@ function ConversationTimelineImpl({
   onLoadAllOlder,
   turnNavigatorDirectoryRevision = 0,
   bottomDock,
+  bottomDockFooter,
   selectionPanelLayoutContainerRef,
   backgroundScrollLocked = false,
   emptyState,
@@ -630,6 +633,7 @@ function ConversationTimelineImpl({
   const [turnNavigatorHydrationRetryRevision, setTurnNavigatorHydrationRetryRevision] = useState(0);
   const timelineRootRef = useRef<HTMLDivElement>(null);
   const composerDockRef = useRef<HTMLDivElement>(null);
+  const composerInputDockRef = useRef<HTMLDivElement>(null);
   const shareSelectionPanelLayoutRef = useRef<{
     centerYPx: number;
     maxHeightPx: number;
@@ -683,7 +687,7 @@ function ConversationTimelineImpl({
   useLayoutEffect(() => {
     // 完整视图浮窗收起态只露出底部输入区：由 dock 自身测量并上报高度（权限/问答卡片
     // 替换输入框时高度随之变化），宿主不去猜 SessionPane 内部结构。
-    const dock = composerDockRef.current;
+    const dock = composerInputDockRef.current;
     if (!onComposerDockHeightChange || !dock || !hasBottomDock) return;
     const report = () => onComposerDockHeightChange(dock.getBoundingClientRect().height);
     report();
@@ -2172,16 +2176,12 @@ function ConversationTimelineImpl({
               ) : null}
             </div>
           )}
-          {bottomDock ? (
+          {bottomDock || bottomDockFooter ? (
             <div
               ref={composerDockRef}
-              data-v4-composer-dock="true"
+              data-v4-composer-dock={bottomDock ? "true" : undefined}
               className={cn(
-                // sticky dock 是 z-20 的全宽透明层，过去会盖住 z-10 rail
-                // 在 composer 左侧留白内的按钮。外壳不接事件，只让实际内容列恢复命中。
-                "pointer-events-none z-20 flex w-full justify-center",
-                // 浮窗形态：滚动容器与内容层都没有定位，absolute 的包含块是时间线根节点，
-                // 输入区贴在时间线底部、不随消息滚动，也不被滚动容器裁剪。
+                "pointer-events-none z-20 flex w-full flex-col items-center",
                 floatingComposerDock
                   ? "absolute inset-x-0 bottom-0"
                   : responsiveCenteredEmptyLayout
@@ -2191,32 +2191,29 @@ function ConversationTimelineImpl({
                       : "sticky bottom-0",
               )}
             >
-              <div
-                data-v4-composer-dock-content="true"
-                className={cn(
-                  // 草稿内层会立即收窄，外层也必须直接定位，避免输入框从左侧滑向中间。
-                  "pointer-events-auto relative z-10 w-full shrink-0",
-                  contentWidthClassName,
-                  // 浮窗形态下输入框外壳就是浮窗最外层，不留内边距。
-                  !centeredEmptyLayout && !floatingComposerDock && "px-2",
-                )}
-              >
-                <div data-v4-back-to-bottom-anchor="composer-dock" className="relative">
-                  {backToBottomVisible ? (
-                    <ConversationBackToBottomButton
-                      // 分屏下 composer 属于滚动视口内的 sticky dock；按钮若挂在
-                      // timeline 外层 absolute bottom，会相对整个 pane 落到 input 下方。
-                      //
-                      // 圆钮采用自己的居中定位；`pointer-events-auto` 保留：
-                      // 它是"按钮点得动"唯一可断言的契约。
-                      className="pointer-events-auto absolute bottom-full left-1/2 z-30 mb-4 -translate-x-1/2"
-                      label={intl.formatMessage({ id: "chat.scrollToBottom" })}
-                      onClick={handleBackToBottom}
-                    />
-                  ) : null}
-                  {bottomDock}
+              {bottomDock ? (
+                <div
+                  ref={composerInputDockRef}
+                  data-v4-composer-dock-content="true"
+                  className={cn(
+                    "pointer-events-auto relative z-10 w-full shrink-0",
+                    contentWidthClassName,
+                    !centeredEmptyLayout && !floatingComposerDock && "px-2",
+                  )}
+                >
+                  <div data-v4-back-to-bottom-anchor="composer-dock" className="relative">
+                    {backToBottomVisible ? (
+                      <ConversationBackToBottomButton
+                        className="pointer-events-auto absolute bottom-full left-1/2 z-30 mb-4 -translate-x-1/2"
+                        label={intl.formatMessage({ id: "chat.scrollToBottom" })}
+                        onClick={handleBackToBottom}
+                      />
+                    ) : null}
+                    {bottomDock}
+                  </div>
                 </div>
-              </div>
+              ) : null}
+              {bottomDockFooter}
             </div>
           ) : null}
         </div>

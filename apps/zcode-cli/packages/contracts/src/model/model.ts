@@ -45,6 +45,8 @@ export type ModelEvent = ModelStreamEvent;
 
 export interface Model {
   readonly requestCapabilities?: {
+    /** 修复：适配层已上报实际协议，压缩策略也读取此事实；契约缺失会阻断 adapters 的正式构建。旧模型可不提供。 */
+    readonly protocol?: string;
     readonly toolSearch?: ToolSearchCapability;
     /** 协议会把 tool result 与其后的 user 文本合成同一条消息时为 true，投影据此把紧随的提醒并入 tool result。 */
     readonly foldRemindersIntoToolResults?: boolean;

@@ -194,6 +194,13 @@ async function releaseSessionRecord(
     failed("projection_release", error);
   }
   context.sessions.delete(sessionId);
+  if (typeof record.app.runtime.setRequestCompactionPolicy === "function" &&
+      typeof record.app.runtime.getRequestCompactionStatus === "function") {
+    context.requestCompactionPolicies?.unregisterRuntime({
+      workspaceKey: record.workspace.workspaceKey,
+      runtime: record.app.runtime,
+    });
+  }
   if (mode === "close" || mode === "delete") {
     try {
       abortMcpUiToolCallsForSession(sessionId);

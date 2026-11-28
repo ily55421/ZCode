@@ -48,6 +48,12 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
   `PostToolUseFailure:<ToolName> hook additional context:`。tool_result 字节、`is_error`、`ToolCallResult` 事件和 UI 不变
   （hooks.md「失败的定义」）。
 
+## 完全访问自动批准计划（2026-11-28）
+
+`EnterPlanMode` 仍免确认进入独立 Plan 状态；`ExitPlanMode` 在 Plan 已开启且当前基础权限为 `yolo` 时，由 permission policy 直接 allow，不创建 permission broker / user-input 交互。兼容旧 `mode=plan, prePlanMode=yolo`；显式 `planEnabled=false` 仍优先拒绝退出。其他权限模式继续审批，其他交互工具、alwaysAsk 与 Plan 写入限制不变。不新增权限枚举、配置、UI 状态所有者或协议字段。
+
+链路：工具声明 → executor 当前权限上下文 → Plan 切换 policy → handler 保存批准计划 → runtime 关闭 Plan 并保留当前权限 → 既有工具结果与状态事件 → desktop continuous / mobile replayable 同源投影。自动批准不伪造用户消息或权限应答事件；原始计划、文件连续性、取消与持久化失败语义沿用现有路径。固定工具说明明确进入无需确认、完全访问退出自动批准，模型可直接继续执行，不等待额外确认；仅升级后新请求的 tools 段缓存字节改变，历史不改写。规则与回归见 [Plan 工具](16-plan-mode.md) 和 [审批边界](../../../../../../docs/plan-mode-approval-boundary.md)。
+
 ## 结果裁剪按当前程序基线复核（2026-11-28）
 
 本轮只优化 executor `result-content-projection.ts` 的 UTF-8 字节裁剪内部候选范围：按既有预算及头尾方向截取有界 UTF-16 窗口，再执行原有按码点二分。工具定义、参数、完整结果文本、预算、后缀、artifact、权限、取消、事件与 V4/UI 投影保持相同。以改动前当前源码的序列化耗时、返回字节及完整结果哈希为基线，同输入、预算、环境和采样次数复测；细节与 Unicode 边界验收见 [优化方案 7.1](efficiency-optimization-plan.md#71-当前程序自基线与结果裁剪复核2026-11-28)。

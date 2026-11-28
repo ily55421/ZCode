@@ -89,6 +89,8 @@ export interface AgentRuntimeCoreMethods {
   ): Promise<void>;
   getSessionModelSelection(): ModelSelection | undefined;
   setSessionModelSelection(selection: ModelSelection | undefined): void;
+  setRequestCompactionPolicy(policy: import("@zcode/shared/zcode-protocol-v4").RequestCompactionPolicy | null): void;
+  getRequestCompactionStatus(): import("@zcode/shared/zcode-protocol-v4").CompactionStatus;
   getProjectId(): ProjectId;
   setWorkingDirectory(cwd: string): void;
   ensureSessionPersistedForExternalActivity(

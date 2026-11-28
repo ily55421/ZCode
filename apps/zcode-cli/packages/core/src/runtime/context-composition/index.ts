@@ -13,6 +13,12 @@ export {
 export { collectContextCompositionItems } from "./items.js";
 export {
   markContextCompositionChanged,
+  setRequestCompactionPolicy,
+  getRequestCompactionStatus,
+  evaluateRequestCompactionPolicy,
+  recordRequestCompactionAttempt,
+  setRequestCompactionPhase,
+  recordRequestCompactionBoundary,
   recordRequestContextComposition,
   recordRequestContextCompositionUsage,
   subscribeContextCompositionChanged,

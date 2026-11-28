@@ -39,5 +39,16 @@ export function resolvePlanModeTransitionPermission(
     };
   }
 
+  // 原因：Exit 的交互声明早于 yolo 放行，完全访问也会卡在计划审批。
+  // 只为已开启 Plan 的退出自动批准；不能前移全局 yolo，绕过其他交互或 Plan 写入限制。
+  const permissionMode = context.mode === "plan" ? context.prePlanMode : context.mode;
+  if (context.toolName === EXIT_PLAN_MODE_TOOL_NAME && permissionMode === "yolo") {
+    return {
+      behavior: "allow",
+      reason: "Full access automatically approves the plan and continues execution",
+      ruleId: "tool.plan.exit.yolo",
+    };
+  }
+
   return undefined;
 }

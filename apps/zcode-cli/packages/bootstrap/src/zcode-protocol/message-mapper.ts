@@ -196,7 +196,12 @@ function mapMessagePart(part: MessagePart): ZCodeMessagePart {
         time: part.time,
         timelineType: part.timelineType,
         toModel: part.timelineType === "model_change" ? part.toModel : undefined,
-        trigger: part.timelineType === "context_compaction" ? part.trigger : undefined,
+        trigger:
+          part.timelineType === "context_compaction"
+            ? part.trigger === "request_limit"
+              ? "auto"
+              : part.trigger
+            : undefined,
         truePostCompactTokenCount:
           part.timelineType === "context_compaction" ? part.truePostCompactTokenCount : undefined,
         type: "timeline",

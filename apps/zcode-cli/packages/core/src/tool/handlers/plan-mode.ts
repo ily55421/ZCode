@@ -153,7 +153,7 @@ export function createEnterPlanModeToolEntry(
 }
 
 export const exitPlanModeToolEntry: ToolEntry = {
-  capability: "Request user approval for the plan and exit planning mode before coding",
+  capability: "Submit the plan for automatic or user approval and exit planning before coding",
   requiresUserInteraction: true,
   metadata: {
     shouldDefer: true,
@@ -178,7 +178,7 @@ export const exitPlanModeToolEntry: ToolEntry = {
   runtimeOutputSchema: ExitPlanModeOutputSchema,
   permission: planModePermission(
     "plan.exit",
-    "ExitPlanMode changes session mode after user plan approval",
+    "ExitPlanMode changes session mode after plan approval",
   ),
   resultBudget: planModeResultBudget(),
   timeout: planModeTimeout(),
@@ -268,7 +268,7 @@ In plan mode, you should:
 3. Consider multiple approaches and their trade-offs
 4. Use AskUserQuestion if you need to clarify the approach
 5. Design a concrete implementation strategy
-6. When ready, use ExitPlanMode to present your plan for approval
+6. When ready, submit your plan with ExitPlanMode; Full access (yolo) approves it automatically, while other permission modes request user approval
 
 Remember: DO NOT write or edit any files yet. This is a read-only exploration and planning phase.`;
 }
@@ -277,10 +277,10 @@ function formatExitPlanModeModelContent(output: unknown): string {
   const result = output as ExitPlanModeOutput;
   const plan = result.plan?.trim();
   if (!plan) {
-    return "User has approved exiting plan mode. You can now proceed.";
+    return "Plan approved. You can now proceed.";
   }
 
-  return `User has approved your plan. You can now start coding. Start with updating your todo list if applicable.
+  return `Plan approved. You can now start coding. Start with updating your todo list if applicable.
 
 ## Approved Plan:
 ${plan}`;

@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-plan-yolo-auto-approval",
+  "spec": "./test/e2e/conversation-session/planning/conversation-session-plan-yolo-auto-approval.test.ts",
+  "fixtures": [
+    {
+      "id": "plan-yolo-auto-approval-title",
+      "description": "Upstream e2e title generation 的固定辅助响应，避免标题生成请求误命中业务 case fixture。",
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": ["Generate a concise title", "E2E_PLAN_YOLO_AUTO_APPROVAL"]
+      },
+      "response": {
+        "statusCode": 200,
+        "statusMessage": "OK",
+        "headers": {
+          "content-type": "application/json; charset=utf-8"
+        },
+        "body": "{\"id\":\"upstream-e2e-title-fixture\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"deepseek-v4-flash\",\"content\":[{\"type\":\"text\",\"text\":\"{\\\"title\\\":\\\"Upstream E2E Fixture\\\"}\"}],\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":{\"input_tokens\":125,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0,\"output_tokens\":24,\"service_tier\":\"standard\"}}"
+      },
+      "metadata": {
+        "kind": "common",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "共享标题辅助响应复用于 yolo 计划候选，保证隔离 replay 不依赖 legacy fixture。"
+      }
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-enter-plan-call",
+      "description": "首轮返回 EnterPlanMode，准备完全访问下独立 Plan。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "lastUserMessageIncludes": ["E2E_PLAN_YOLO_AUTO_APPROVAL"],
+        "bodyIncludes": [
+          "E2E_PLAN_YOLO_AUTO_APPROVAL",
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_ENTER_PLAN",
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_EXIT_PLAN"
+        ],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_plan_yolo_auto_approval_enter",
+          "name": "EnterPlanMode",
+          "input": {}
+        }
+      }
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-exit-plan-call",
+      "description": "Plan 开启后提交原始 Markdown 计划，由真实 yolo 权限策略自动批准。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_EXIT_PLAN",
+          "toolu_e2e_plan_yolo_auto_approval_enter"
+        ],
+        "bodyExcludes": ["Generate a concise title", "CRITICAL: Respond with TEXT ONLY"]
+      },
+      "response": {
+        "statusCode": 200,
+        "toolUse": {
+          "id": "toolu_e2e_plan_yolo_auto_approval_exit",
+          "name": "ExitPlanMode",
+          "input": {
+            "plan": "# E2E_PLAN_YOLO_AUTO_APPROVAL_PLAN_BODY\n\n保留原文：两处空格  与 Unicode；不重写计划。\n\n```ts\nconst approved = \"原样保存\";\n```\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-auto-compact",
+      "description": "若触发 mid-turn compact，返回稳定摘要以继续自动批准轮次。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "CRITICAL: Respond with TEXT ONLY",
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_ENTER_PLAN",
+          "\"stream\":true"
+        ],
+        "bodyExcludes": ["Generate a concise title"]
+      },
+      "response": {
+        "statusCode": 200,
+        "statusMessage": "OK",
+        "text": {
+          "id": "upstream-e2e-plan-yolo-auto-approval-auto-compact",
+          "inputTokens": 192,
+          "outputTokens": 48,
+          "text": "<summary>Plan approved. E2E_PLAN_YOLO_AUTO_APPROVAL_PLAN_BODY: preserve the original plan file and continue the same turn.</summary>"
+        }
+      }
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-final",
+      "description": "自动批准后的同轮请求返回唯一 continuation marker。",
+      "metadata": {
+        "kind": "main",
+        "timingPolicy": "fast-text",
+        "source": "synthetic",
+        "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+      },
+      "maxMatches": 1,
+      "match": {
+        "method": "POST",
+        "pathIncludes": "/messages",
+        "bodyIncludes": [
+          "toolu_e2e_plan_yolo_auto_approval_exit",
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_PLAN_BODY",
+          "E2E_PLAN_YOLO_AUTO_APPROVAL_CONTINUED",
+          "Plan approved"
+        ],
+        "bodyExcludes": [
+          "The plan was not approved by the user.",
+          "Generate a concise title",
+          "CRITICAL: Respond with TEXT ONLY"
+        ]
+      },
+      "response": {
+        "statusCode": 200,
+        "text": "E2E_PLAN_YOLO_AUTO_APPROVAL_CONTINUED"
+      }
+    }
+  ]
+}

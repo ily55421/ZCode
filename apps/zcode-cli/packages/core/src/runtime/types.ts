@@ -1002,6 +1002,8 @@ export interface RunModelTextRequestOptions {
   onStreamTextDelta?: (text: string) => void;
   onStreamToolCall?: (toolCall: ModelToolCall) => void;
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
+  /** Explicit logical request source; persisted attempt events use it to exclude compact/title/subagent. */
+  querySource?: string;
   streamRecovery?: ModelStreamRecoveryStatus;
   tools: ModelToolContract[];
   traceContext: TraceContext;

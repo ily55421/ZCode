@@ -31,10 +31,10 @@ Use `import type` only. The package has no JavaScript.
 
 ## Versions
 
-The package version is the plugin API version of ZCode. Set `extension.engines.zcode` in the plugin manifest to the version you build against, for example `"^1.4.0"`.
+The package version is the plugin API version of ZCode. Set `extension.engines.zcode` in the plugin manifest to the version you build against, for example `"^1.5.0"`.
 
 - A new capability or a new optional field raises the minor version.
 - A removed capability or a changed meaning raises the major version.
 - ZCode loads an extension only when its plugin API version satisfies `engines.zcode`.
 
-插件清单的 `extension.engines.zcode` 写你构建时用的版本，例如 `"^1.4.0"`。ZCode 的插件 API 版本满足这个范围时才加载扩展。
+插件清单的 `extension.engines.zcode` 写你构建时用的版本，例如 `"^1.5.0"`。ZCode 的插件 API 版本满足这个范围时才加载扩展。

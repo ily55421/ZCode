@@ -42,7 +42,7 @@ describe("Todo151 独立 Plan", () => {
     );
   });
 
-  it("yolo 不能绕过 Plan 写入限制或计划审批", () => {
+  it("yolo 自动批准退出计划，但不绕过 Plan 写入限制或其他交互", () => {
     const service = new PermissionService();
     const context = {
       toolName: "Write",
@@ -55,6 +55,12 @@ describe("Todo151 独立 Plan", () => {
     expect(
       service.checkPermission(
         { ...context, toolName: "ExitPlanMode" },
+        { requiresUserInteraction: true },
+      ).decision,
+    ).toBe("allow");
+    expect(
+      service.checkPermission(
+        { ...context, toolName: "AskUserQuestion" },
         { requiresUserInteraction: true },
       ).decision,
     ).toBe("ask");

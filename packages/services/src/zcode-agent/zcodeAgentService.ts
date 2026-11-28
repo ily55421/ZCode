@@ -378,6 +378,10 @@ import {
   sessionsIndexTopicWireCandidateSchema,
   MAX_LEGACY_TASK_IDS_PER_SUBSCRIBE,
   V4_METHODS,
+  CompactionStatusSchema,
+  SetCompactionPolicyParamsSchema,
+  SetCompactionPolicyResultSchema,
+  type SetCompactionPolicyParams,
   V4_NOTIFICATIONS,
   v4AttachmentAbortResultSchema,
   v4AttachmentBeginResultSchema,
@@ -1716,6 +1720,12 @@ export function createZCodeAgentService(
   const extensionInputSourceClients = new WeakSet<ZCodeProtocolClient>();
   /** 在 runtime/capabilities 中声明 conversationQuoteComment 的 CLI 连接（选区批注）。 */
   const conversationQuoteCommentClients = new WeakSet<ZCodeProtocolClient>();
+  const requestCompactionPolicyClients = new WeakSet<ZCodeProtocolClient>();
+  /**
+   * Host 只缓存 CLI 已确认应用的完整注册；CLI 进程内存才是策略事实源。
+   * key 使用逻辑 workspaceIdentity，共享同一物理 client 的不同工作区不能互相借用注册。
+   */
+  const appliedCompactionPolicyByWorkspaceKey = new Map<string, SetCompactionPolicyParams>();
   function cancelWaitingWorkspaceStartup(workspaceKey: string): void {
     const waiting = waitingWorkspaceStartups.get(workspaceKey);
     if (waiting) {
@@ -4049,6 +4059,38 @@ export function createZCodeAgentService(
     return resolveSessionDirectories(params, directorySessionId);
   }
 
+  async function replayAppliedCompactionPolicy(
+    client: ZCodeProtocolClient,
+    workspaceKey: string,
+  ): Promise<void> {
+    const registration = appliedCompactionPolicyByWorkspaceKey.get(workspaceKey);
+    if (!registration) return;
+    try {
+      if (!requestCompactionPolicyClients.has(client)) {
+        throw new Error("fault.compactionPolicy.unsupported");
+      }
+      const result = await client.request(
+        V4_METHODS.compactionPolicySet,
+        registration,
+        SetCompactionPolicyResultSchema,
+      );
+      if (!result.applied) {
+        // Bug 原因：重启后的 CLI 拒绝已应用注册时若继续 ready，后续模型请求会丢失压缩保护。
+        // 保留缓存供下次重试，但本次启动必须 fail-closed，不能把未恢复的策略误报为生效。
+        throw new Error("fault.compactionPolicy.replayRejected");
+      }
+    } catch (error) {
+      logger.error(undefined, "重放已应用的请求压缩策略失败，ZCode agent 保持未就绪", {
+        workspaceKey,
+        ownerId: registration.ownerId,
+        ownerEpoch: registration.ownerEpoch,
+        revision: registration.revision,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+      throw error;
+    }
+  }
+
   async function getOrStartReadOnlyClient(
     params: ZCodeAgentWorkspaceTarget,
     existingClient?: ZCodeProtocolClient,
@@ -4134,6 +4176,8 @@ export function createZCodeAgentService(
         );
         // worktree 任务只在 CLI 声明该能力时启用：旧 CLI 会静默丢弃 cwd / targetCwd，
         // 把会话建在 workspace 目录（docs/git/worktree.md §9.3），所以 Host 不能盲发。
+        if (capabilities.requestCompactionPolicy === true)
+          requestCompactionPolicyClients.add(client);
         if (capabilities.worktreeCwd === true) worktreeCwdClients.add(client);
         // 扩展来源只发给声明该能力的 CLI：旧 CLI 对 sendText 整条拒绝，对 createSession.firstInput
         // 静默剥掉来源，消息会被当成用户亲自输入。
@@ -4155,6 +4199,9 @@ export function createZCodeAgentService(
         if (processManager.isSharedRuntime(params) || !isProtocolMethodNotFoundError(error))
           throw error;
       }
+      // Agent restart 会丢失 CLI 进程内注册；同一启动屏障内用新 client 追平最后成功状态。
+      // 放在能力协商之后，且在 interactionPreferencesReady/modelExecutionEnabled 之前。
+      await replayAppliedCompactionPolicy(client, workspaceKey);
     })();
     entry.interactionPreferencesReady = Promise.all([
       // 共享 CLI 的进程 cwd 不代表任务目录；每个逻辑工作区都必须先准备自己的配置快照。
@@ -7748,6 +7795,76 @@ export function createZCodeAgentService(
     },
     onDynamicConversationTelemetryFact(params: ZCodeAgentWorkspaceTarget) {
       return getConversationTelemetryFactEmitter(params).event;
+    },
+    async setCompactionPolicy(params) {
+      if (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity)) {
+        throw new Error("fault.compactionPolicy.localOnly");
+      }
+      const workspaceKey = resolveWorkspaceKey(params);
+      const registration = SetCompactionPolicyParamsSchema.parse({
+        ownerId: params.ownerId,
+        ownerEpoch: params.ownerEpoch,
+        revision: params.revision,
+        policy: params.policy,
+        workspace: buildWorkspaceRef(params),
+      });
+      let client: ZCodeProtocolClient;
+      try {
+        client = await getReadOnlyClient(
+          params,
+          registration.policy === null ? "existing-only" : "start-if-needed",
+        );
+      } catch (error) {
+        if (
+          registration.policy === null &&
+          error instanceof Error &&
+          "code" in error &&
+          error.code === ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE
+        ) {
+          // 没有运行中的 CLI 时，null 的退休意图已经生效，不能留下旧注册供下次启动重放。
+          appliedCompactionPolicyByWorkspaceKey.delete(workspaceKey);
+          return { applied: true };
+        }
+        throw error;
+      }
+      if (!requestCompactionPolicyClients.has(client)) {
+        throw new Error("fault.compactionPolicy.unsupported");
+      }
+      const result = await client.request(
+        V4_METHODS.compactionPolicySet,
+        registration,
+        SetCompactionPolicyResultSchema,
+      );
+      if (result.applied) {
+        if (registration.policy === null) {
+          appliedCompactionPolicyByWorkspaceKey.delete(workspaceKey);
+        } else {
+          appliedCompactionPolicyByWorkspaceKey.set(workspaceKey, registration);
+        }
+      }
+      return result;
+    },
+    async getCompactionStatus(params) {
+      if (params.workspaceIdentity && isRemoteWorkspaceIdentity(params.workspaceIdentity))
+        return null;
+      try {
+        const client = await getReadOnlyClient(params, "existing-only");
+        if (!requestCompactionPolicyClients.has(client)) return null;
+        return await client.request(
+          V4_METHODS.conversationCompactionStatus,
+          { sessionId: params.sessionId, workspace: buildWorkspaceRef(params) },
+          CompactionStatusSchema.nullable(),
+        );
+      } catch (error) {
+        if (
+          isProtocolMethodNotFoundError(error) ||
+          (error instanceof Error &&
+            "code" in error &&
+            error.code === ZCODE_AGENT_RUNTIME_UNAVAILABLE_CODE)
+        )
+          return null;
+        throw error;
+      }
     },
     getContextComposition: (params) => contextComposition.getContextComposition(params),
     getPluginMentionItems: (params) => pluginHostQueries.getPluginMentionItems(params),

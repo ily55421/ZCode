@@ -8,6 +8,7 @@ import {
 import {
   prepareV4ConversationE2E,
   sendV4Prompt,
+  switchV4Mode,
   waitForV4AssistantMessageContaining,
   waitForV4UserMessageContaining,
 } from "#e2e/helpers/v4-conversation";
@@ -31,6 +32,8 @@ describe("conversation session plan directory and original tool order", () => {
   it("keeps a completed plan at its tool row and opens it from the conversation plan card", async function () {
     this.timeout(120_000);
     await prepareV4ConversationE2E();
+    // 原因：此用例显式点击批准后检查卡片顺序，须保留 build 人工审批路径。
+    await switchV4Mode("build");
 
     const prompt = [
       `${PROMPT_MARKER}: create a plan and request approval.`,

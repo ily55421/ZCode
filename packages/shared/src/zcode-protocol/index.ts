@@ -174,6 +174,8 @@ export const zcodeRuntimeCapabilitiesSchema = z.object({
    * 旧 services 拒绝新字段，所以 services 只在看到这一位时才要这个字段。
    */
   pluginExtensionSummary: z.boolean().optional(),
+  /** CLI 支持 workspace-scoped native 请求次数压缩策略与 existing-only 状态查询。 */
+  requestCompactionPolicy: z.boolean().optional(),
 });
 export const zcodeRuntimeCapabilitiesParamsSchema = z
   .object({

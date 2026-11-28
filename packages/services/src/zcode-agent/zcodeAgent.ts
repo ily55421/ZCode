@@ -9,6 +9,8 @@ import type {
 import type { PluginUiToolResultNotification } from "@zcode/shared/mcp-apps";
 import type {
   ContextComposition,
+  RequestCompactionPolicy,
+  CompactionStatus,
   ContextCompositionChangedEvent,
   ModelRequestMetricsFact,
 } from "@zcode/shared/zcode-protocol-v4";
@@ -1117,6 +1119,17 @@ export interface IZCodeAgentService {
   onDynamicConversationTelemetryFact(
     params: ZCodeAgentWorkspaceTarget,
   ): Event<ConversationTelemetryInput>;
+  /** Host-owned compaction policy transport; connection facades deny caller-injected owner identities. */
+  setCompactionPolicy(
+    params: ZCodeAgentWorkspaceTarget & {
+      ownerId: string;
+      ownerEpoch: string;
+      revision: number;
+      policy: RequestCompactionPolicy | null;
+    },
+  ): Promise<{ applied: boolean }>;
+  /** Existing local runtime only; unsupported runtimes return null. */
+  getCompactionStatus(params: ZCodeAgentSessionTarget): Promise<CompactionStatus | null>;
   /**
    * context 组成（apps/zcode-cli/docs/design/v2/model/context-composition.md §3.6）。
    * existing-only：工作区没有运行中的 CLI、会话不在内存、旧 CLI（method-not-found）都返回 null，不启动 CLI。

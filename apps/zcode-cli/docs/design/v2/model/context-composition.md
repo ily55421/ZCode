@@ -143,7 +143,21 @@ runtime 方法 `getContextComposition({ modelSelection?, traceContext? })` 在�
 
 **可接受的副作用**：`ensureContextInitialized` 会启动 MCP 连接、建记忆与 gen-ui 目录、在内存里装好 context 前缀（`context.ts:81,89,97,195`）。已有先例：技能面板也走这条路（`skill-reference-catalog.ts:21-24`）。这些在草稿首次发送时本来也会发生，都不落库。
 
-### 3.6 App 侧
+### 3.6 Native compaction guard（ZCode client）
+
+在主请求链上提供由可信 Host 注册的、workspace-scoped native compaction policy。运行时只消费通用 owner registration，不分支判断插件 ID；策略默认关闭，缺少 registration、workspace 不匹配、provider/model 不匹配时不得触发 compact。
+
+线格式由 `packages/shared/src/zcode-protocol-v4/context-composition/native-compaction.ts` 定义并从 `@zcode/shared/zcode-protocol-v4` 导出：
+
+- `RequestCompactionPolicy = { client: "zcode", protocol: "responses" | "chat-completions", providerId, modelId, compactProviderId, compactModelId, threshold, limit }`；`threshold`、`limit` 为正整数，`threshold < limit <= 100`。`responses` 映射到实际 adapter id `openai-responses`，`chat-completions` 映射到 `openai-chat-completions`；已有 `responses` 配置保持兼容。
+- `OwnerCompactionPolicyRegistration = { ownerId, ownerEpoch, revision, policy: RequestCompactionPolicy | null }`。`ownerEpoch` 是 activation/generation；null 是该 epoch 的 tombstone，重复 null 幂等，旧 epoch/revision 不得覆盖新状态。
+- `v4/compactionPolicy/set` 接收 `{ workspace?, ownerId, ownerEpoch, revision, policy }`，返回 `{ applied }`；同 revision 同 payload 幂等成功，不同 payload 返回 `applied: false`。
+- `v4/conversation/compactionStatus` 接收 `{ workspace?, sessionId }`，返回 status 或 null。status 至少包含 `sessionId`、`phase`（`disabled | unmatched | ready | compacting | blocked`）、`count`、可选阈值/上限/原因、`revision`，并可包含当前 `target`、`compactTarget` 与 `protocol`。`protocol` 是实际 adapter id（`openai-responses` / `openai-chat-completions`），不是策略里的协议别名；协议、provider、model 不匹配时 `reason` 分别说明期望值与实际值。compact model 也必须解析到策略协议对应的实际 adapter，不能硬编码 Responses。
+- 编译契约：`Model.requestCapabilities.protocol?: string` 由模型适配层报告实际 adapter id，未知/旧模型可以缺省；不把策略协议别名写进该字段。回归由 `adapters/tests/request-capabilities.test.ts` 验证三个现有 adapter id 原样透传。
+
+计数按主链真实可观测的 provider attempt 计入（包括 tool continuation），不计 compact/title/subagent；retry 按可观测 attempt 保守计数，local counter 不等同 upstream quota。持久化事实是 `ModelNetworkStatus(model_request_started, querySource=main_turn)`；事件落库后才计数。仅在阈值到达且下一主请求前，以 `createRuntimeModel` 新建 compact model；`persistCompactSummary` 原子提交 summary+boundary 后才安装 live history 并 reset，skip/fail/cancel 不 reset；提交后的 context refresh 或展示事件失败只告警，不能把已提交压缩误报为 blocked。blocked 必须返回可操作错误且不得无限重试。native compact 使用独立 `CompactTrigger.RequestLimit`/`CompactReason.RequestLimit`，不会投影成用户手动 compact；摘要输出预算按 compact model 的 optionSpecs/contextWindow 计算。计数恢复依赖既有 session history/event persistence，不使用 user turn number；按 session、target identity、segment 隔离。冷恢复与实际 conversation rewind 都按 active transcript 的 turn anchor 和最近 compact summary 时间重建，排除已丢弃分支的 attempt/boundary。状态变化沿现有 context-composition revision tracker 通知，不增加 strict composition 返回字段，不使用 timer/polling。
+
+### 3.7 App 侧
 
 `IZCodeAgentService`（`packages/services/src/zcode-agent/zcodeAgent.ts`）加两个可选方法，实现在 `contextCompositionClient.ts`，`zcodeAgentService.ts` 只做接线：
 
@@ -170,5 +184,8 @@ onDynamicContextCompositionChanged?(
 | 4   | 修订号：每个 §3.4 事件触发监听器；同一轮内多次触发只发一条通知、修订号只加一                                        | 同上 + `packages/bootstrap/tests/context-composition/tracker.test.ts`                                                       |
 | 5   | 查询：模型相同返回 `request`；换模型后返回 `draft-preview`；会话不在内存返回 `null`                                 | `packages/core/tests/context-composition/runtime.test.ts` + `packages/bootstrap/tests/context-composition/protocol.test.ts` |
 | 6   | 条目上限：超过 50 条只取前 50；条目名截断到 200 字符                                                                | `packages/core/tests/context-composition/classifier.test.ts`                                                                |
+
+| 7 | 压缩协议：`responses` 与 `chat-completions` 均成功压缩；主模型/compact model 协议不匹配时阻塞；status 返回实际 adapter、具体原因与两个 target | `packages/core/tests/context-composition/native-compaction.test.ts` |
+| 8 | 压缩协议 schema/handler：两种策略协议、严格字段、幂等写入与 existing-only 状态返回 | `packages/bootstrap/tests/request-compaction-policy.test.ts` |
 
 协议层集成：`packages/bootstrap/tests/context-composition/protocol.test.ts` 真实走 `ZCodeProtocolAgentServer`，建草稿会话 → 调 `v4/conversation/contextComposition` → 拿到 `draft-preview`，系统提示词与内置工具不为 0 → 断言会话仍是草稿（`record.persistence === "deferred"`，存储里没有会话行）。

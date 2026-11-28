@@ -3,6 +3,40 @@
 > 状态：P1 与 P2 已实现。P1：阶段 2a（进程基础设施、贡献表、两个插槽、重新加载）、2b（六个能力、数据泵、Renderer 报告、扩展视图）、2c（示例插件 context-inspector，§11）。P2：P2a（静态声明移到 Window Host、清单顶层 `slots`、§16.11 的三处 API 修正）、P2b（视图门面拆分、`nav.primary`、`file.viewer`）、P2c（`composer.mention`）、P2d（插件设置与能力 `settings.*`）、P2e（日志控制台）。P3 已实现（§17）：P3a（授权骨架与 facade 读，§17.10 第 1 步）、P3b（读连接与商店安装后的激活确认，第 2 步）、P3c-1（八个写动作、来源标识、写审计）与 P3c-2（插件项目，第 3 步）、P3d（类型包 `@zcode-dev/plugin-api`，第 4 步）；P4 的宿主能力 H1–H12（§18.1）已实现，H13 不做；示例插件 Jarvis（§18.3，§18.4 Jarvis 第 1–8 步）已实现；GitLab 插件本体（§18.4 GitLab 第 4–9 步）与开发者文档未做；P5 只列要点，动工前补全对应章节。
 > 基线：staging `2015563fc3`。文中代码位置按该基线核对。
 
+## 1.5 请求次数压缩策略（已批准的原生适配）
+
+API `1.5.0` 新增两个能力，沿用能力表、网关与 `context` 命名空间：
+
+- `context.setCompactionPolicy({ workspace: WorkspaceRef, revision: number, policy: RequestCompactionPolicy | null }) → { applied: boolean }`：需要清单声明且用户授予 `sessions.write`。revision 是非负安全整数；同 revision、同 payload 幂等，同 revision 不同 payload 或旧 revision 返回 `applied: false`。只接受 Renderer 已报告的本机工作区，identity 与 path 必须同时匹配；不能借本地路径控制远程工作区。
+- `context.getCompactionStatus({ sessionId }) → CompactionStatus | null`：与 `context.get`、`models.list` 相同的只读授权模式。仅查询已报告的本机会话；没有运行中的 CLI 或旧 CLI 返回 null，不启动 CLI。
+
+`RequestCompactionPolicy` 与 `CompactionStatus` 直接复用 `@zcode/shared/zcode-protocol-v4` 的 schema/type，不另建副本。策略为 `{ client: 'zcode', protocol: 'responses' | 'chat-completions', providerId, modelId, compactProviderId, compactModelId, threshold, limit }`，`threshold` 为正整数且 `threshold < limit <= 100`。协议匹配以运行时的有效 adapter 为准；`CompactionStatus.protocol?` 返回实际 adapter id（`openai-responses` / `openai-chat-completions`），用于区分配置要求与运行事实。状态为 `{ sessionId, phase: 'disabled' | 'unmatched' | 'ready' | 'compacting' | 'blocked', count, threshold?, limit?, reason?, revision, protocol? }`。
+
+唯一事实源与生命周期：CLI runtime 持有次数、匹配、压缩执行和状态，策略作用于目标工作区已有及未来本机会话；正常请求继续使用主模型，压缩专用模型只用于压缩请求，不切换全局模型。Host 只持有网关授权、策略 owner 的 epoch/revision fence 和已发送目标，用于撤销，不重复计数。ownerId 由网关注入 pluginId；ownerEpoch 由 Host 随激活/连接代际生成，不接受插件提供。所有注册及清理按 owner/workspace 串行；权限或代际失效立即阻止排队写入，已发送写入之后追加 null 清理。null 退休该 epoch，旧 epoch 永不复活；同一激活下之后再次启用策略须新建 epoch，同时保留插件 revision 顺序。
+
+```mermaid
+sequenceDiagram
+    participant Plugin as Extension
+    participant Host as extensions-service gateway
+    participant Agent as zcode-agent connection
+    participant CLI as CLI runtime (owner)
+    Plugin->>Host: setCompactionPolicy(workspace, revision, policy)
+    Host->>Host: grant + local workspace + activation/gen fence
+    Host->>Agent: injected ownerId/ownerEpoch
+    Agent->>CLI: negotiate requestCompactionPolicy, then v4/compactionPolicy/set
+    CLI-->>Host: applied
+    Agent->>Agent: cache accepted registration by logical workspace
+    Note over Host,CLI: Agent/CLI restart: replay before model execution
+    Note over Host,CLI: disable / uninstall / revoke / activation failure / detach
+    Host->>Host: invalidate owner synchronously
+    Host->>CLI: null after admitted writes (retire epoch)
+    Note over Plugin,CLI: reconnect/settings reapply from plugin; no polling
+```
+
+传输复用所选工作区的现有 service connection。`runtime/capabilities.requestCompactionPolicy === true` 才能发送 `v4/compactionPolicy/set`（`{ ownerId, ownerEpoch, revision, policy }`）和 `v4/conversation/compactionStatus`（`{ sessionId }`）；旧 CLI 写操作报 `unavailable`，读返回 null。共享本机 CLI 必须保留每个逻辑工作区的路由。Agent service 按逻辑 workspace 缓存最近一次 `applied: true` 的注册；新 client 完成能力协商后，在允许模型执行前重放，`applied: true + null` 删除缓存，重放失败时启动屏障失败，不静默放行。插件禁用、卸载、授权撤销/收窄、激活失败、声明更换及 Host detach 都清理当前 owner 的策略；不得新增全局绕过开关。扩展使用已有 `context.onDidChange`（CLI 在状态改变时发已有 context 修订号通知）、`models.onDidGenerate` 与 workbench/settings 事件重新查询，不新增轮询或重复状态事件。
+
+验收使用隔离 HOME 的 Host/插件 fixture E2E：有效注册与幂等、非法参数及伪造 owner 拒绝、远程/未报告工作区拒绝、旧 CLI 降级、已有/未来会话、禁用后重启用 epoch 旋转、撤权/卸载/激活失败/断开清理以及在途写入与清理的顺序。Agent service 回归需证明新 client 在能力协商后、模型执行前重放已接受策略，重放失败不静默放行。CLI 的计数、Responses/Chat Completions 协议匹配和压缩边界由 CLI 回归测试覆盖。类型包版本、Host API 常量及版本工程测试同步升至 `1.5.0`，不执行 npm 发布。
+
 ## 1. 背景与目标
 
 插件今天只能在会话里运行：MCP App 插件的 MCP server 由 CLI 在会话里启动，页面必须挂在会话上。插件无法在没有会话时显示数据，也无法常驻运行代码。
@@ -250,19 +284,21 @@ Window Host ──静态表───► Renderer    插槽条目、命令、视�
 
 ## 6. 插槽目录
 
-插槽在 `extension-host-protocol` 的 `EXTENSION_SLOTS` 唯一定义，每个插槽声明接受的 target 种类与每插件上限（P2 全表见 §16.3）。P2a 有两个：
+插槽在 `extension-host-protocol` 的 `EXTENSION_SLOTS` 唯一定义，每个插槽声明接受的 target 种类与每插件上限（P2 全表见 §16.3）。当前包含输入框、底部会话统计和侧栏入口：
 
-| 插槽                | 位置                                     | 条目                                   | 接受的 target | 作用域                 | 每插件上限 |
-| ------------------- | ---------------------------------------- | -------------------------------------- | ------------- | ---------------------- | ---------- |
-| `composer.status`   | 输入框工具栏，上下文用量圆环左边         | 图标 + 短文字 + 悬停说明，点击执行命令 | command       | 会话（草稿为预热会话） | 1          |
-| `sidePane.launcher` | 右侧面板「新标签页」启动页的「扩展」分区 | 视图条目：点击打开扩展视图             | view          | 工作区                 | 5          |
+| 插槽                  | 位置                                     | 条目                                     | 接受的 target | 作用域                 | 每插件上限 |
+| --------------------- | ---------------------------------------- | ---------------------------------------- | ------------- | ---------------------- | ---------- |
+| `composer.status`     | 输入框工具栏，上下文用量圆环左边         | 图标 + 短文字 + 悬停说明，点击执行命令   | command       | 会话（草稿为预热会话） | 1          |
+| `conversation.footer` | 对话 bottom dock 最底部，全宽会话统计行  | 图标 + 摘要文字 + 悬停说明，点击执行命令 | command       | 会话（草稿为预热会话） | 1          |
+| `sidePane.launcher`   | 右侧面板「新标签页」启动页的「扩展」分区 | 视图条目：点击打开扩展视图               | view          | 工作区                 | 5          |
 
 - 壳层组件渲染条目。扩展只提供标题、图标、排序和动态值（`text`、`tooltip`、`visible`）。
 - 清单顶层 `slots` 里的条目：`{ id, target, icon?, title?, order? }`，`target` 只有一个键（§16.2）。条目 `id` 在插件内跨插槽唯一。
-- 动态值长度上限：`text` 40 字符，`tooltip` 200 字符；超出时 `slots.update` 抛 `invalid-input`。
+- 动态值长度上限：`text` 160 字符，`tooltip` 200 字符；超出时 `slots.update` 抛 `invalid-input`。`composer.status` 仍由工具栏以宽度约束截断，`conversation.footer` 由底栏以单行布局截断。
 - 动态值按作用域存放：`app`、`ws:<workspaceKey>`、`session:<sessionId>`。渲染时逐字段合并，优先级会话 > 工作区 > App。
 - 动态值只在扩展进程内存里。扩展进程重启后清空，由扩展重新设置。
 - `composer.status` 只在设置了 `text` 时显示。
+- `conversation.footer` 只在设置了 `text` 时显示。它由宿主放在 composer 主列之后的全宽 bottom dock 底部；扩展只能提供数据，不能注入 HTML、CSS 或 SVG。
 
 **动态值与快照分开推送。** 生成速率每秒最多更新 2 次。如果每次都推整份贡献表，整张表要过两跳，所有插槽组件都要重渲染。条目本身是静态声明，在 Window Host 的静态表里（§16.1），不在贡献表里。
 
@@ -290,6 +326,7 @@ slots.update(...)
 - 用量圆环 `ChatContextUsage` 在 `V4ComposerModelControls` 里，位于模型选择器左边（`v4/composer/V4ComposerToolbar.tsx:1291-1346`）。`composer.status` 放在它前面。
   - 实现：插槽渲染在 `ConversationComposer` 里、紧挨 `V4ComposerModelControls` 之前，视觉上就是圆环左边。会话作用域取有效会话 `pluginUiSessionId`（正式会话，或草稿的预热会话），与插件 UI 同一来源；模型控件组只拿到正式会话 id，草稿时为空。
 - 工具栏空间不足时按写死的档位 `["0","1","2","3"]` 依次收起（`prompt-editor/useComposerToolbarFit.ts:37`）。插件条目要**最先收起**，所以加一个排在 `"0"` 之前的档位。布局契约在 `composer-toolbar-layout/CONTRACT.md`，要同步更新。
+- `conversation.footer` 渲染在 `ConversationTimeline` bottom dock 的全宽外层，位于 composer 主列之后；它不使用输入框的 `contentWidthClassName`，窄窗口只截断显示并保留完整 tooltip。会话作用域取 `pluginUiSessionId`，与 `composer.status` 使用同一有效会话来源。
 - 启动页由 `openTabLauncher` 渲染（`app-shell/AnimatedSidePanePanel.tsx:824-891`），每行是 `SidePaneLauncherRow`。扩展分区复用同一个行组件。现有「UI 插件」分区只在有会话时显示，扩展分区不受这个限制。
 
 样式规则写进 `DESIGN.md` 的「Extension slots」小节（P1 新增）。
@@ -328,6 +365,18 @@ interface ExtensionContext {
   context: {
     get(input: { sessionId: string }): Promise<ContextComposition | null>; // §9
     onDidChange(listener: (e: { sessionId: string; revision: number }) => void): Disposable;
+  };
+  sessions: {
+    readRows(input: {
+      sessionId: string;
+      beforeRowId?: number;
+      limit: number;
+    }): Promise<SessionReadRowsResult>;
+    getTokenUsage(input: { sessionId: string }): Promise<ZCodeTaskTokenUsageResult>;
+    onDidChangeRows(
+      input: { sessionId: string },
+      listener: (e: SessionRowsEvent) => void,
+    ): Disposable;
   };
 }
 
@@ -396,20 +445,21 @@ interface CapabilityDef {
 
 P1 的能力（P2a 加了 `env.*` 两行，P2d 加了 `settings.*` 两行，P4 加了 `settings.update` 与 `workbench.startDraft`）：
 
-| id                          | kind      | 后端     | 入参                 | 返回 / 事件                        |
-| --------------------------- | --------- | -------- | -------------------- | ---------------------------------- |
-| `context.get`               | call      | pump     | `{ sessionId }`      | `ContextComposition \| null`       |
-| `context.onDidChange`       | subscribe | pump     | —                    | `{ sessionId, revision }`          |
-| `models.onDidGenerate`      | subscribe | pump     | —                    | `GenerationMetrics`                |
-| `workbench.visibleSessions` | call      | renderer | —                    | `WorkbenchSession[]`               |
-| `workbench.onDidChange`     | subscribe | renderer | —                    | `{ sessions: WorkbenchSession[] }` |
-| `workbench.startDraft`      | call      | renderer | `{text, workspace?}` | 无（P4 H2，§18.1）                 |
-| `env.get`                   | call      | renderer | —                    | `{ locale }`（P2a，§16.11）        |
-| `env.onDidChange`           | subscribe | renderer | —                    | `{ locale }`（P2a，§16.11）        |
-| `views.open`                | call      | renderer | `{ viewId, scope? }` | 无                                 |
-| `settings.get`              | call      | service  | —                    | `{ values }`（P2d，§16.7）         |
-| `settings.onDidChange`      | subscribe | service  | —                    | `{ values }`（P2d，§16.7）         |
-| `settings.update`           | call      | service  | `{values?, clear?}`  | 无（P4 H1，§18.1）                 |
+| id                          | kind      | 后端     | 入参                 | 返回 / 事件                                    |
+| --------------------------- | --------- | -------- | -------------------- | ---------------------------------------------- |
+| `context.get`               | call      | pump     | `{ sessionId }`      | `ContextComposition \| null`                   |
+| `context.onDidChange`       | subscribe | pump     | —                    | `{ sessionId, revision }`                      |
+| `sessions.getTokenUsage`    | call      | service  | `{ sessionId }`      | `ZCodeTaskTokenUsageResult`（`sessions.read`） |
+| `models.onDidGenerate`      | subscribe | pump     | —                    | `GenerationMetrics`                            |
+| `workbench.visibleSessions` | call      | renderer | —                    | `WorkbenchSession[]`                           |
+| `workbench.onDidChange`     | subscribe | renderer | —                    | `{ sessions: WorkbenchSession[] }`             |
+| `workbench.startDraft`      | call      | renderer | `{text, workspace?}` | 无（P4 H2，§18.1）                             |
+| `env.get`                   | call      | renderer | —                    | `{ locale }`（P2a，§16.11）                    |
+| `env.onDidChange`           | subscribe | renderer | —                    | `{ locale }`（P2a，§16.11）                    |
+| `views.open`                | call      | renderer | `{ viewId, scope? }` | 无                                             |
+| `settings.get`              | call      | service  | —                    | `{ values }`（P2d，§16.7）                     |
+| `settings.onDidChange`      | subscribe | service  | —                    | `{ values }`（P2d，§16.7）                     |
+| `settings.update`           | call      | service  | `{values?, clear?}`  | 无（P4 H1，§18.1）                             |
 
 - 能力表 `EXTENSION_CAPABILITIES` 以能力 id 为键，所以行里不再重复 `id` 字段。`ctx` 能力部分的类型由表推导（`CapabilityContext`），表为空时为空对象。
 - `extension-window` 频道在 `@zcode/rpc` 的 ProxyChannel 上暴露为 `call` 与 `onDynamicSubscribe`（ProxyChannel 的动态事件命名约定），语义就是表里的 `call` / `subscribe`。

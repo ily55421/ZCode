@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "caseName": "conversation-session-plan-yolo-auto-approval",
+  "spec": "./test/e2e/conversation-session/planning/conversation-session-plan-yolo-auto-approval.test.ts",
+  "providerFixtures": [
+    "./test/e2e/fixtures/upstream/common.json",
+    "./test/e2e/fixtures/upstream/conversation-session/conversation-session-plan-yolo-auto-approval.json"
+  ],
+  "fileFixtures": [],
+  "requests": [
+    {
+      "id": "plan-yolo-auto-approval-title",
+      "description": "Upstream e2e title generation 的固定辅助响应，避免标题生成请求误命中业务 case fixture。",
+      "kind": "common",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "共享标题辅助响应复用于 yolo 计划候选，保证隔离 replay 不依赖 legacy fixture。"
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-enter-plan-call",
+      "description": "首轮返回 EnterPlanMode，准备完全访问下独立 Plan。",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-exit-plan-call",
+      "description": "Plan 开启后提交原始 Markdown 计划，由真实 yolo 权限策略自动批准。",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-auto-compact",
+      "description": "若触发 mid-turn compact，返回稳定摘要以继续自动批准轮次。",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+    },
+    {
+      "id": "upstream-plan-yolo-auto-approval-final",
+      "description": "自动批准后的同轮请求返回唯一 continuation marker。",
+      "kind": "main",
+      "timingPolicy": "fast-text",
+      "source": "synthetic",
+      "syntheticReason": "复用 primary-submit 的 EnterPlanMode→ExitPlanMode→continuation 回放结构，稳定验证 yolo 自动批准；不使用真实付费 Provider。"
+    }
+  ]
+}

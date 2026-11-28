@@ -394,6 +394,10 @@ export const V4_METHODS = {
   // context 组成（context-composition/contract.ts）：只读、existing-only；
   // 旧 CLI 返回 method-not-found，App 当作 null。
   conversationContextComposition: "v4/conversation/contextComposition",
+  // workspace-scoped native request-count compaction：写由可信 owner/epoch/revision 围栏保护，
+  // 状态为 existing-only；旧 CLI 返回 method-not-found，Host 按能力位降级。
+  compactionPolicySet: "v4/compactionPolicy/set",
+  conversationCompactionStatus: "v4/conversation/compactionStatus",
   // 项目数据彻底删除（schema 在 session-data.ts）：measure 只读；purge 幂等，已不存在的会话按 0 字节成功。
   // 新方法偏斜安全：旧 CLI 返回 method-not-found，Host 据此不显示「删除数据」选项。
   sessionDataMeasure: "v4/storage/sessionData/measure",

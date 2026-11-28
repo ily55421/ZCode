@@ -3,6 +3,8 @@ export type {
   ComposerMentionSlotProps,
   ComposerStatusSlotModel,
   ComposerStatusSlotProps,
+  ConversationFooterSlotModel,
+  ConversationFooterSlotProps,
   ExtensionLauncherModel,
   ExtensionLauncherSectionProps,
   ExtensionLauncherViewItem,
@@ -23,6 +25,7 @@ export type {
   StartExtensionDraft,
   WorkbenchPaneReport,
 } from "@/extension-slots/contract.js";
+export { ConversationFooterSlot } from "@/extension-slots/components/ConversationFooterSlot.js";
 export { ComposerStatusSlot } from "@/extension-slots/components/ComposerStatusSlot.js";
 export { ExtensionLauncherSection } from "@/extension-slots/components/ExtensionLauncherSection.js";
 export { ExtensionViewPane } from "@/extension-slots/components/ExtensionViewPane.js";

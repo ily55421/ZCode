@@ -1,3 +1,4 @@
+import { normalize } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   SessionEventType,
@@ -14,10 +15,7 @@ import {
 } from "@zcode/contracts";
 import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
 import { createToolExecutor } from "../src/tool/executor.js";
-import {
-  enterPlanModeToolEntry,
-  exitPlanModeToolEntry,
-} from "../src/tool/handlers/plan-mode.js";
+import { enterPlanModeToolEntry, exitPlanModeToolEntry } from "../src/tool/handlers/plan-mode.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
 
@@ -142,10 +140,13 @@ describe("plan mode tools", () => {
       plan: "\n  1. Update the service boundary\n2. Add tests\n\n",
       previousMode: "plan",
     });
-    expect(result.modelContent).toContain("User has approved your plan");
+    expect(result.modelContent).toContain("Plan approved");
     expect(result.modelContent).toContain("## Approved Plan");
+    // 内存文件系统保留原始键；生产路径按平台 join，Windows 断言也必须使用本机分隔符。
     expect(
-      fileSystemPort.files["/workspace/project/.zcode/plans/plan-sess_exit-plan-mode.md"],
+      fileSystemPort.files[
+        normalize("/workspace/project/.zcode/plans/plan-sess_exit-plan-mode.md")
+      ],
     ).toBe("\n  1. Update the service boundary\n2. Add tests\n\n");
     expect(mode).toBe("build");
     expect(prePlanMode).toBeUndefined();
@@ -157,73 +158,104 @@ describe("plan mode tools", () => {
     ]);
   });
 
-  it("asks for approval before exiting plan mode entered from yolo", async () => {
-    const sessionId = createSessionId("yolo-plan-mode");
-    const turnId = createTurnId("yolo-plan-mode");
-    const traceContext = createRootTraceContext({ sessionId, turnId });
-    const events: SessionEvent[] = [];
-    let mode: CollaborationMode = "yolo";
-    let prePlanMode: Exclude<CollaborationMode, "plan"> | undefined;
-    const sessionModePort = createSessionModePort({
-      getMode: () => mode,
-      getPrePlanMode: () => prePlanMode,
-      setMode: (nextMode) => {
-        mode = nextMode;
-      },
-      setPrePlanMode: (nextMode) => {
-        prePlanMode = nextMode;
-      },
-    });
-    let requestCount = 0;
-    const permissionBroker: PermissionBrokerPort = {
-      async requestPermission() {
-        requestCount++;
-        return { decision: "allow" };
-      },
-    };
-    const executor = createPlanModeExecutor({
-      events,
-      mode: () => mode,
-      permissionBroker,
-      sessionId,
-      sessionModePort,
-      traceContext,
-      turnId,
-    });
+  it.each(["legacy", "independent"] as const)(
+    "automatically approves the plan with full access (%s state)",
+    async (stateKind) => {
+      const sessionId = createSessionId("yolo-plan-mode");
+      const turnId = createTurnId("yolo-plan-mode");
+      const traceContext = createRootTraceContext({ sessionId, turnId });
+      const events: SessionEvent[] = [];
+      let mode: CollaborationMode = "yolo";
+      let prePlanMode: Exclude<CollaborationMode, "plan"> | undefined;
+      let planEnabled = false;
+      const sessionModePort: SessionModePort =
+        stateKind === "independent"
+          ? {
+              getMode: () => mode,
+              getPrePlanMode: () => undefined,
+              isPlanEnabled: () => planEnabled,
+              async enterPlanMode() {
+                planEnabled = true;
+                return { mode, previousMode: mode, planEnabled, previousPlanEnabled: false };
+              },
+              async exitPlanMode() {
+                planEnabled = false;
+                return { mode, previousMode: mode, planEnabled, previousPlanEnabled: true };
+              },
+            }
+          : createSessionModePort({
+              getMode: () => mode,
+              getPrePlanMode: () => prePlanMode,
+              setMode: (nextMode) => {
+                mode = nextMode;
+              },
+              setPrePlanMode: (nextMode) => {
+                prePlanMode = nextMode;
+              },
+            });
+      let requestCount = 0;
+      const permissionBroker: PermissionBrokerPort = {
+        async requestPermission() {
+          requestCount++;
+          throw new Error("Full access must not request plan approval");
+        },
+      };
+      const fileSystemPort = new MemoryFileSystem({});
+      const executor = createPlanModeExecutor({
+        events,
+        fileSystemPort,
+        mode: () => mode,
+        permissionBroker,
+        sessionId,
+        sessionModePort,
+        traceContext,
+        turnId,
+      });
+      const plan = "\n  1. Implement the change\n2. Run tests\n\n";
 
-    const enterResult = await executor.execute(
-      {
-        id: createToolCallId("enter-plan-yolo"),
-        input: {},
-        name: "EnterPlanMode",
-      },
-      { traceContext },
-    );
-    const exitResult = await executor.execute(
-      {
-        id: createToolCallId("exit-plan-yolo"),
-        input: { plan: "1. Implement the change\n2. Run tests" },
-        name: "ExitPlanMode",
-      },
-      { traceContext },
-    );
+      const enterResult = await executor.execute(
+        {
+          id: createToolCallId("enter-plan-yolo"),
+          input: {},
+          name: "EnterPlanMode",
+        },
+        { traceContext },
+      );
+      const exitResult = await executor.execute(
+        {
+          id: createToolCallId("exit-plan-yolo"),
+          input: { plan },
+          name: "ExitPlanMode",
+        },
+        { traceContext },
+      );
 
-    expect(enterResult.success).toBe(true);
-    expect(exitResult.success).toBe(true);
-    expect(enterResult.output).toMatchObject({ mode: "plan", previousMode: "yolo" });
-    expect(exitResult.output).toMatchObject({ mode: "yolo", previousMode: "plan" });
-    expect(mode).toBe("yolo");
-    expect(prePlanMode).toBeUndefined();
-    expect(requestCount).toBe(1);
-    expect(events.map((event) => event.type)).toEqual([
-      SessionEventType.ToolCallStarted,
-      SessionEventType.ToolCallResult,
-      SessionEventType.PermissionRequested,
-      SessionEventType.PermissionResolved,
-      SessionEventType.ToolCallStarted,
-      SessionEventType.ToolCallResult,
-    ]);
-  });
+      expect(enterResult.success).toBe(true);
+      expect(exitResult.success).toBe(true);
+      expect(enterResult.output).toMatchObject({
+        mode: stateKind === "independent" ? "yolo" : "plan",
+        previousMode: "yolo",
+      });
+      expect(exitResult.output).toMatchObject({ approved: true, mode: "yolo", plan });
+      expect(exitResult.modelContent).toContain("Plan approved");
+      expect(exitResult.modelContent).not.toContain("User has approved");
+      expect(
+        fileSystemPort.files[
+          normalize("/workspace/project/.zcode/plans/plan-sess_yolo-plan-mode.md")
+        ],
+      ).toBe(plan);
+      expect(mode).toBe("yolo");
+      expect(planEnabled).toBe(false);
+      expect(prePlanMode).toBeUndefined();
+      expect(requestCount).toBe(0);
+      expect(events.map((event) => event.type)).toEqual([
+        SessionEventType.ToolCallStarted,
+        SessionEventType.ToolCallResult,
+        SessionEventType.ToolCallStarted,
+        SessionEventType.ToolCallResult,
+      ]);
+    },
+  );
 
   it("exits plan mode back to edit mode after approval", async () => {
     const sessionId = createSessionId("edit-plan-mode");
@@ -374,7 +406,7 @@ describe("plan mode tools", () => {
     );
 
     expect(result.success).toBe(true);
-    expect(result.modelContent).toContain("User has approved your plan");
+    expect(result.modelContent).toContain("Plan approved");
     expect(result.modelContent).toContain(
       "1. This plan should still exit if file persistence fails.",
     );

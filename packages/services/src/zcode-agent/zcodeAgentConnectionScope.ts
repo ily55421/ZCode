@@ -1097,6 +1097,10 @@ export function createZCodeAgentConnectionScope(
 
   const service = new Proxy(base, {
     get(target, property, receiver) {
+      // 中文：策略 owner 只能由本机 Host 网关注入；Renderer/手机 attachment 不能伪造 owner 绕过授权。
+      if (property === "setCompactionPolicy") {
+        return async () => { throw new Error("fault.compactionPolicy.hostOnly"); };
+      }
       const override = Reflect.get(overrides, property, receiver);
       if (override !== undefined) return override;
       const value = Reflect.get(target, property, target);

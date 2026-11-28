@@ -52,6 +52,7 @@ export * from "./submission.js";
 export * from "./fork.js";
 export * from "./telemetry.js";
 export * from "./context-composition/contract.js";
+export * from "./context-composition/native-compaction.js";
 export * from "./controller.js";
 export * from "./workspace-hook-review.js";
 export * from "./cuaPermission.js";

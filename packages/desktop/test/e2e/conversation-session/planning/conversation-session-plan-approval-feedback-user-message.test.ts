@@ -7,6 +7,7 @@ import {
   getV4Messages,
   prepareV4ConversationE2E,
   sendV4Prompt,
+  switchV4Mode,
   waitForV4AssistantMessageContaining,
   waitForV4ComposerText,
   waitForV4UserMessageContaining,
@@ -29,6 +30,8 @@ describe("conversation session plan approval feedback user message", () => {
 
   it("persists custom ExitPlanMode feedback as a visible user message", async () => {
     await prepareV4ConversationE2E();
+    // 原因：yolo 自动批准 ExitPlanMode；反馈验收必须显式进入人工审批分支。
+    await switchV4Mode("build");
 
     const runId = Date.now();
     const prompt = [

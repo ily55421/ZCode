@@ -7,6 +7,7 @@ import {
   E2E_REPLY_TOKEN,
   prepareV4ConversationE2E,
   sendV4Prompt,
+  switchV4Mode,
   waitForV4AssistantMessageContaining,
   waitForV4ConversationState,
   waitForV4ComposerText,
@@ -47,6 +48,8 @@ describe("conversation session plan file compact continuity", () => {
       recursive: true,
     });
     await prepareV4ConversationE2E();
+    // 原因：保留手动批准后 compact 的原有回归，不依赖默认权限。
+    await switchV4Mode("build");
 
     const runId = Date.now();
     const prompt = [
@@ -105,7 +108,7 @@ describe("conversation session plan file compact continuity", () => {
 
     await waitForUpstreamRequest(
       {
-        includes: [EXIT_TOOL_CALL_ID, APPROVED_PLAN_TEXT, "User has approved your plan"],
+        includes: [EXIT_TOOL_CALL_ID, APPROVED_PLAN_TEXT, "Plan approved"],
         excludes: ["Generate a concise title", COMPACT_REQUEST_SENTINEL],
       },
       "plan file compact approval continuation request",

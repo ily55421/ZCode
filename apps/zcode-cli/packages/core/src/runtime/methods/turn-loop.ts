@@ -64,6 +64,7 @@ import {
 } from "./turn-output-token-continuation.js";
 import { recordSessionFeatureFromToolSearchExposure } from "../session-features/contract.js";
 import { recordPromptSnapshot } from "../helpers/prompt-snapshot.js";
+import { runRequestCompactionGuard } from "../context-composition/native-compaction-gate.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -194,6 +195,11 @@ export async function runRegularTurnLoop(
     }
     if (autoCompactOutcome === "compacted") {
       recordCompactSuccess(state, rapidRefill);
+      recordCompactHistoryRound(state);
+    }
+    // Host 注册的请求次数 guard 与 token compact 共用同一主请求准入点；前一个请求或
+    // tool continuation 已达到阈值时，在下一个主请求前用独立 compact model 落 boundary。
+    if (await runRequestCompactionGuard.call(this, state, compactPhase, rapidRefill)) {
       recordCompactHistoryRound(state);
     }
     throwIfTurnAborted(state.turnAbortSignal);

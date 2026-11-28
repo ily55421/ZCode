@@ -10,6 +10,7 @@ import {
   getV4Messages,
   prepareV4ConversationE2E,
   sendV4Prompt,
+  switchV4Mode,
   waitForV4AssistantMessageContaining,
   waitForV4ConversationState,
   waitForV4ComposerText,
@@ -61,6 +62,8 @@ describe("conversation session plan mode capabilities", () => {
 
   it("stops the current turn after ExitPlanMode is declined without feedback", async () => {
     await prepareV4ConversationE2E();
+    // 原因：拒绝后停轮的合同只适用于人工审批，不能沿用 yolo 自动批准路径。
+    await switchV4Mode("build");
     // 原因：旧聚合 helper 隐式创建只读文件；V4 用例显式保留工具执行前置。
     await ensureReadonlyToolFixtureFile();
 

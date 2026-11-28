@@ -9,6 +9,7 @@ import type {
 import type { AgentRuntimeInternal } from "../internal.js";
 
 interface ModelStatusSinkOptions {
+  querySource?: string;
   /** Sampling 不投影到主会话；保留网络日志和内存用量事件。 */
   persist?: boolean;
   onStatus?: (event: ModelNetworkStatusEvent) => void;
@@ -36,9 +37,13 @@ export function createModelStatusSink(
   options: ModelStatusSinkOptions = {},
 ): ModelStatusSink & Disposable {
   return new ScopedModelStatusSink(async (statusEvent: ModelNetworkStatusEvent): Promise<void> => {
-    const eventPayload = options.streamRecovery
-      ? { ...statusEvent, streamRecovery: options.streamRecovery }
-      : statusEvent;
+    const eventPayload = {
+      ...statusEvent,
+      ...(statusEvent.querySource === undefined && options.querySource !== undefined
+        ? { querySource: options.querySource }
+        : {}),
+      ...(options.streamRecovery ? { streamRecovery: options.streamRecovery } : {}),
+    };
     options.onStatus?.(eventPayload);
     this.logModelNetworkStatus(eventPayload, traceContext);
     const event = this.createEvent(SessionEventType.ModelNetworkStatus, eventPayload, traceContext);

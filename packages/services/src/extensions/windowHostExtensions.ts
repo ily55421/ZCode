@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   ChannelClient,
@@ -25,7 +24,6 @@ import {
   notificationsShowResultSchema,
   setExtensionNotificationsInputSchema,
   extensionViewInputSchema,
-  getExtensionLogsInputSchema,
   grantsCover,
   provideMentionItemsInputSchema,
   resolvePluginManifest,
@@ -37,8 +35,6 @@ import {
   type ExtensionDeclarations,
   type ExtensionGrantsSnapshot,
   type ExtensionHostStatus,
-  type ExtensionLogEntry,
-  type ExtensionLogsSnapshot,
   type ExtensionStaticTable,
   type ExtensionWindowToMainMessage,
   type IExtensionHostChannel,
@@ -59,9 +55,12 @@ import {
   type CapabilityGrantFacts,
 } from "#src/extensions/capabilityGateway.js";
 import { createContextPump } from "#src/extensions/contextPump.js";
+import { createCompactionBackend } from "#src/extensions/compactionBackend.js";
+import { createCompactionLifecycle } from "#src/extensions/compactionLifecycle.js";
 import { createExtensionDraftRelay } from "#src/extensions/draftRelay.js";
 import { createEnvState } from "#src/extensions/envState.js";
 import { createGenerationPump } from "#src/extensions/generationPump.js";
+import { createExtensionLogRelay } from "#src/extensions/logRelay.js";
 import { createModelsBackend } from "#src/extensions/modelsBackend.js";
 import { readPluginManifest } from "#src/extensions/manifestReader.js";
 import { createMentionItemsRouter } from "#src/extensions/mentionItems.js";
@@ -161,12 +160,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
   const logger = createServiceLogger("extensions");
   const contributions = new Emitter<ExtensionsContributionsMessage>();
   const hostStatus = new Emitter<ExtensionHostStatus>();
-  const logs = new Emitter<ExtensionLogEntry[]>();
-  /** 在途的日志快照请求：Main 收到即回，按 requestId 配对；本服务销毁时一起失败，不设超时。 */
-  const logRequests = new Map<
-    string,
-    { resolve(snapshot: ExtensionLogsSnapshot): void; reject(error: Error): void }
-  >();
+  const logRelay = createExtensionLogRelay({ postToMain: deps.postToMain, disposed: () => disposed });
   let status: ExtensionHostStatus = { state: "starting", gen: 0 };
   let snapshot: ContributionSnapshot | null = null;
   let table: ExtensionStaticTable = { rev: 0, plugins: [] };
@@ -260,7 +254,26 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     },
     logger,
   });
+  const compactionLifecycle = createCompactionLifecycle({
+    backend: () => compaction,
+    current(call) {
+      if (disposed || connection?.gen !== call.gen || !grants.covers(call.pluginId, "sessions.write")) return null;
+      const declaration = declarations?.plugins.find((plugin) => plugin.pluginId === call.pluginId);
+      const state = snapshot?.extensions.find((plugin) => plugin.pluginId === call.pluginId)?.state;
+      if (!declaration || (state !== "activating" && state !== "active")) return null;
+      return JSON.stringify([call.gen, declaration]);
+    },
+  });
+  const compaction = createCompactionBackend({
+    agent: deps.agent,
+    workbench,
+    activation: (call) => compactionLifecycle.activation(call),
+    audit,
+    logger,
+  });
+  const compactionGrantsSubscription = grantFactsChanged.event(() => { void compaction.reconcile(); });
   const handlers = createCapabilityHandlers({
+    compaction,
     workbench,
     env,
     context: contextPump,
@@ -292,6 +305,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     const current = connection;
     if (!current) return;
     connection = null;
+    compactionLifecycle.detach();
     // 视图实例属于这一代扩展进程：一并作废，标签页按新代际重建。
     views.detach();
     // 旧代际的会话调用（wait 最长 300 秒）一并中止：结果已经没有接收方。
@@ -341,6 +355,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
         declaration && !grants.activationHold(entry.pluginId) ? [declaration] : [],
       ),
     };
+    compactionLifecycle.declarations(declarations);
     logger.info(
       undefined,
       `static table rev=${table.rev} plugins=${table.plugins.length} extensions=${declarations.plugins.length} held=${table.plugins.filter((plugin) => plugin.activation).length} items=${table.plugins.reduce((count, plugin) => count + plugin.slotItems.length, 0)} (${reason})`,
@@ -483,7 +498,9 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
         logger.debug(undefined, `dropped a stale contribution message gen=${gen}`);
         return;
       }
+      const previous = snapshot;
       snapshot = next;
+      compactionLifecycle.contribution(next, previous);
       if (parsed.data.kind === "snapshot") {
         logger.info(
           undefined,
@@ -544,21 +561,8 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       logger.info(undefined, `env report locale=${parsed.locale}`);
       env.report(parsed);
     },
-    getLogs(input) {
-      const parsed = getExtensionLogsInputSchema.parse(input ?? {});
-      if (disposed) return Promise.reject(new Error("extensions service disposed"));
-      const requestId = randomUUID();
-      return new Promise<ExtensionLogsSnapshot>((resolve, reject) => {
-        logRequests.set(requestId, { resolve, reject });
-        try {
-          deps.postToMain({ type: "extension-host/logs-request", requestId, ...parsed });
-        } catch (error) {
-          logRequests.delete(requestId);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      });
-    },
-    onDynamicLogs: () => logs.event,
+    getLogs: (input) => logRelay.get(input),
+    onDynamicLogs: () => logRelay.onDynamicLogs(),
   };
 
   /** 授权与撤销各记一行审计（§17.8）。 */
@@ -588,6 +592,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       auditGrantChange(pluginId, "grants.revoke", tiers),
     );
     sessions.abortPlugin(pluginId);
+    await compaction.clearPlugin(pluginId);
     if (revoked.length === 0) return;
     logger.info(
       undefined,
@@ -711,17 +716,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
     },
     receiveControl(message, port) {
       if (disposed) return;
-      if (message.type === "extension-host/logs") {
-        logs.fire(message.entries);
-        return;
-      }
-      if (message.type === "extension-host/logs-snapshot") {
-        const request = logRequests.get(message.requestId);
-        if (!request) return;
-        logRequests.delete(message.requestId);
-        request.resolve({ entries: message.entries, lastSeq: message.lastSeq });
-        return;
-      }
+      if (logRelay.receive(message)) return;
       if (message.type === "extension-host/status") {
         status = message.status;
         // 扩展进程不在运行：旧代际的连接与快照作废。
@@ -736,6 +731,10 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       attach(message.gen, port.port, port.onClose);
     },
     refreshInventory(change) {
+      if (change?.pluginId && change.scope !== "workspace" &&
+        (change.action === "disable" || change.action === "uninstall")) {
+        compactionLifecycle.disable(change.pluginId);
+      }
       // 卸载删除授权记录（§17.7）；禁用不删。先删记录再重读静态表。
       if (change?.action === "uninstall" && change.pluginId) {
         void revokeGrants(change.pluginId, "uninstall").catch((error: unknown) => {
@@ -779,6 +778,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       settings.dispose();
       reads.dispose();
       grantsSubscription.dispose();
+      compactionGrantsSubscription.dispose();
       grantFactsChanged.dispose();
       grants.dispose();
       drafts.dispose();
@@ -786,11 +786,7 @@ export function createWindowHostExtensions(deps: WindowHostExtensionsDeps): Wind
       notifications.dispose();
       contributions.dispose();
       hostStatus.dispose();
-      for (const request of logRequests.values()) {
-        request.reject(new Error("extensions service disposed"));
-      }
-      logRequests.clear();
-      logs.dispose();
+      logRelay.dispose();
     },
   };
 }

@@ -6,6 +6,10 @@ import {
   v4ConversationContextCompositionResultSchema,
   type ContextCompositionUsageSource,
 } from "./contract.js";
+import {
+  requestCompactionPolicyAdapterId,
+  SetCompactionPolicyParamsSchema,
+} from "./native-compaction.js";
 
 export function exampleContextCompositionUsage(
   raw: unknown,
@@ -20,4 +24,10 @@ export function exampleContextCompositionUsage(
     tokensBySource.set(source, (tokensBySource.get(source) ?? 0) + category.tokens);
   }
   return tokensBySource;
+}
+
+/** 注册前按同一份线格式校验，并用共享映射核对策略要求的实际 adapter。 */
+export function exampleCompactionAdapter(raw: unknown): string | null {
+  const { policy } = SetCompactionPolicyParamsSchema.parse(raw);
+  return policy ? requestCompactionPolicyAdapterId(policy.protocol) : null;
 }

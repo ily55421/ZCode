@@ -636,14 +636,16 @@ describe("PermissionService mode policy", () => {
     });
   });
 
-  it("asks for ExitPlanMode approval even when plan mode was entered from yolo", () => {
+  it.each([
+    { mode: "yolo" as const, planEnabled: true },
+    { mode: "plan" as const, prePlanMode: "yolo" as const },
+  ])("automatically approves ExitPlanMode with full access: %j", (state) => {
     const service = new PermissionService();
 
     const decision = service.checkPermission(
       {
+        ...state,
         input: { plan: "Implement the approved steps." },
-        mode: "plan",
-        prePlanMode: "yolo",
         riskLevel: "low",
         toolName: "ExitPlanMode",
       },
@@ -651,11 +653,51 @@ describe("PermissionService mode policy", () => {
     );
 
     expect(decision).toMatchObject({
-      allowed: false,
-      decision: "ask",
-      ruleId: "tool.userInteraction",
+      allowed: true,
+      decision: "allow",
+      ruleId: "tool.plan.exit.yolo",
     });
   });
+
+  it.each(["build", "edit", "guarded"] as const)(
+    "keeps plan approval in %s even with a stale yolo prePlanMode",
+    (mode) => {
+      const service = new PermissionService();
+      expect(
+        service.checkPermission(
+          {
+            mode,
+            planEnabled: true,
+            prePlanMode: "yolo",
+            input: { plan: "Still requires approval." },
+            riskLevel: "low",
+            toolName: "ExitPlanMode",
+          },
+          planModeTransitionCapability,
+        ),
+      ).toMatchObject({ decision: "ask", ruleId: "tool.userInteraction" });
+    },
+  );
+
+  it.each(["yolo", "plan"] as const)(
+    "denies ExitPlanMode when Plan is explicitly disabled in %s",
+    (mode) => {
+      const service = new PermissionService();
+      expect(
+        service.checkPermission(
+          {
+            mode,
+            planEnabled: false,
+            prePlanMode: "yolo",
+            input: { plan: "No active plan." },
+            riskLevel: "low",
+            toolName: "ExitPlanMode",
+          },
+          planModeTransitionCapability,
+        ),
+      ).toMatchObject({ decision: "deny", ruleId: "mode.plan.exitOnly" });
+    },
+  );
 
   it("allows EnterPlanMode without approval", () => {
     const service = new PermissionService();

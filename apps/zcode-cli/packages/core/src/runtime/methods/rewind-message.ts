@@ -41,6 +41,7 @@ import type {
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { rebuildContextPrefix } from "./context-refresh.js";
+import { restoreRequestCompactionHistory } from "../context-composition/state.js";
 import { mainTurnCacheHitAggregateFromMessages } from "./turn-model-step-usage.js";
 
 export async function rewindToMessage(
@@ -717,6 +718,12 @@ async function rebuildConversationDerivedState(
   );
 
   const activeMessages = activeSessionMessages(options.persistedMessages, branchOptions);
+  // branch cut 已提交：live counter 必须与冷恢复使用同一 active transcript，不能保留被丢弃分支的尝试或 boundary。
+  restoreRequestCompactionHistory(
+    this,
+    await this.eventStore.getEvents(this.sessionId),
+    activeMessages,
+  );
   const timelineActiveMessages = activeSessionMessages(options.persistedMessages, {
     ...branchOptions,
     includeCompactPreservedSegment: false,

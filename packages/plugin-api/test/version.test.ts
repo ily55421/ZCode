@@ -10,6 +10,7 @@ describe("@zcode-dev/plugin-api version", () => {
     const manifest = JSON.parse(
       await readFile(new URL("../package.json", import.meta.url), "utf8"),
     ) as { version?: unknown };
+    expect(EXTENSION_API_VERSION).toBe("1.5.0");
     expect(manifest.version).toBe(EXTENSION_API_VERSION);
   });
 });

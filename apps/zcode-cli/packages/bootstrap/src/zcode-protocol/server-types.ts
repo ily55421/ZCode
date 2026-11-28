@@ -181,6 +181,8 @@ export interface ZCodeProtocolAgentServerContext {
   sessionRequestCounts?: Map<string, number>;
   /** context 组成修订号的唯一 owner（context-composition/tracker.ts），首次使用时创建。 */
   contextCompositionTracker?: import("./context-composition/tracker.js").ContextCompositionRevisionTracker;
+  /** Workspace 压缩策略准入的唯一 owner；会话注册时绑定，计数仍在 core runtime。 */
+  requestCompactionPolicies?: import("../request-compaction-policy/index.js").RequestCompactionPolicyController;
   sessions: Map<string, ZCodeProtocolSessionRecord>;
   /** 仅覆盖异步创建窗口，结束即释放；输入命令仍由 CommandInbox 排队。 */
   sessionCreationIds?: Set<string>;

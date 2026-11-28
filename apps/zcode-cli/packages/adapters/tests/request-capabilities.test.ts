@@ -7,6 +7,7 @@ it.each([
   ["openai-responses", false],
 ])("uses the Anthropic request shape only on the Anthropic protocol (%s)", (apiType, anthropic) => {
   const capabilities = resolveModelRequestCapabilities(apiType, { type: "api-key" });
+  expect(capabilities.protocol).toBe(apiType);
   expect(capabilities.foldRemindersIntoToolResults).toBe(anthropic);
   expect(capabilities.dropReasoningOnlyOrBlankAssistants).toBe(anthropic);
   expect(capabilities.toolSearch?.protocolSupported).toBe(anthropic);

@@ -50,6 +50,32 @@ export async function activate(ctx) {
     );
     ctx.log.info(`E2E_EXT_COMMAND_RUN scope=${call.scope.kind} clicks=${clicks}`);
   });
+  const publishFooter = (visibleSessions) => {
+    for (const session of visibleSessions) {
+      ctx.slots.update(
+        "footer",
+        { text: "E2E footer", tooltip: "E2E conversation footer" },
+        { sessionId: session.sessionId },
+      );
+    }
+  };
+  let workbenchEvents = 0;
+  ctx.workbench.onDidChange(({ sessions }) => {
+    workbenchEvents += 1;
+    publishFooter(sessions);
+  });
+  void ctx.workbench.visibleSessions().then((sessions) => {
+    if (workbenchEvents === 0) publishFooter(sessions);
+  });
+  ctx.commands.register("refresh-footer", (call) => {
+    if (call.scope.kind === "session") {
+      ctx.slots.update(
+        "footer",
+        { text: "E2E footer", tooltip: "E2E conversation footer" },
+        { sessionId: call.scope.sessionId },
+      );
+    }
+  });
   ctx.slots.update("status", { text: "E2E ok", tooltip: "E2E_EXT_TOOLTIP" });
   // 启动页条目 open-panel 的视图：扩展进程停止后条目照常显示，但打不开（§16.1）。
   ctx.views.register("panel", { entry: "./view.html" });

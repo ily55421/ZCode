@@ -26,6 +26,7 @@ import type { SessionsBackend } from "#src/extensions/sessionsBackend.js";
 import type { SessionReads } from "#src/extensions/sessionReads.js";
 import type { SessionControls } from "#src/extensions/sessionControls.js";
 import type { ContextPump } from "#src/extensions/contextPump.js";
+import type { createCompactionBackend } from "#src/extensions/compactionBackend.js";
 import type { ExtensionDraftRelay } from "#src/extensions/draftRelay.js";
 import type { GrantRequestRelay } from "#src/extensions/grantRequestRelay.js";
 import type { NotificationRelay } from "#src/extensions/notificationRelay.js";
@@ -63,6 +64,7 @@ export interface CapabilityBackends {
   workbench: WorkbenchState;
   env: EnvState;
   context: ContextPump;
+  compaction: ReturnType<typeof createCompactionBackend>;
   generation: GenerationPump;
   models: ModelsBackend;
   views: ExtensionViewRelay;
@@ -83,6 +85,8 @@ export function createCapabilityHandlers(backends: CapabilityBackends) {
   return {
     "context.get": (input) => backends.context.get(input.sessionId),
     "context.onDidChange": () => backends.context.onDidChange,
+    "context.setCompactionPolicy": (input, call) => backends.compaction.set(input, call),
+    "context.getCompactionStatus": (input) => backends.compaction.get(input.sessionId),
     "models.onDidGenerate": () => backends.generation.onDidGenerate,
     "models.list": () => backends.models.list(),
     "workbench.visibleSessions": async () => backends.workbench.sessions(),
@@ -207,6 +211,7 @@ export function createCapabilityHandlers(backends: CapabilityBackends) {
       ),
     // 会话读连接（§17.5）：列表来自控制器投影，正文来自按会话共享的镜像，readRows 走 v4 rows/range。
     "sessions.readRows": (input, call) => backends.reads.readRows(call, input),
+    "sessions.getTokenUsage": (input, call) => backends.reads.getTokenUsage(call, input),
     "sessions.onDidChangeList": (_input, call) => backends.reads.onDidChangeList(call),
     "sessions.onDidChangeConversation": (input, call) =>
       backends.reads.onDidChangeConversation(call, input),

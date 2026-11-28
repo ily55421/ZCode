@@ -2,7 +2,7 @@
 
 ## 目标
 
-提供 plan mode provider tools，让模型能主动请求进入计划模式、完成只读探索后向用户提交计划，并在用户批准后退出计划模式开始实现。
+提供 plan mode provider tools，让模型能主动进入计划模式、完成只读探索后提交计划，并在自动或用户批准后退出计划模式开始实现。
 
 ZCode 第一版不引入 plan file、auto mode gate、teammate mailbox、专用 plan model 等当前运行时没有的一体化功能。计划正文通过 `ExitPlanMode.plan` 直接传入，后续如要引入 plan artifact/file，需要单独扩展本 spec。
 
@@ -24,8 +24,8 @@ ZCode 第一版不引入 plan file、auto mode gate、teammate mailbox、专用 
 
 模型可见说明需覆盖：
 
-- 非平凡实现任务应主动使用该工具，先拿到用户对方案方向的同意，避免直接写代码后返工。
-- 除简单任务外，以下场景优先进入 plan mode：新功能实现、多种可行方案、修改既有行为或结构、架构决策、多文件变更、不明确需求、实现方式明显受用户偏好影响。
+- 非平凡实现任务可主动使用该工具进行只读探索和方案设计；进入无需确认。完全访问不要求额外的计划确认，明确授权且方向清楚的任务可以直接实施。
+- 需要先探索或设计时，以下场景适合进入 plan mode：新功能实现、多种可行方案、修改既有行为或结构、架构决策、多文件变更、不明确需求、实现方式明显受用户偏好影响；复杂度本身不要求额外审批。
 - 进入后只能用 `Glob`、`Grep`、`Read` 等只读工具探索，识别既有模式和架构，设计实现方案。
 - 需要澄清方案时用 `AskUserQuestion`；计划审批必须用 `ExitPlanMode`。
 - 单行/少量显然修复、明确的小函数、用户已经给出详细实现步骤、纯研究/探索任务不要滥用；纯研究/探索提示使用 `Agent`，不在该句绑定具体 agent type。
@@ -38,8 +38,8 @@ ZCode 第一版不引入 plan file、auto mode gate、teammate mailbox、专用 
   - `plan: string`：展示给用户审批的计划正文。
   - `allowedPrompts?: { tool: "Bash"; prompt: string }[]`：第一版仅保留到输入/输出和 UI/permission projection，不自动写 permission rules。
 - 输出：`{ plan, previousMode, mode, approved: true, allowedPrompts? }`
-- 能力：在 plan mode 下提交最终计划，并请求用户同意退出 plan mode。
-- 权限：默认必须走用户审批。审批通过后恢复进入 plan mode 前的 mode；没有记录时恢复 `build`。如果进入前是 `yolo`（bypass permissions），`ExitPlanMode` 直接恢复 `yolo`，不再弹审批。
+- 能力：在 plan mode 下提交最终计划，经自动或用户批准后退出 plan mode。
+- 权限：Plan 已开启且当前基础权限为 `yolo`（完全访问）时直接 allow，关闭 Plan、保留 `yolo`，不弹审批、不请求用户选择，继续当前 turn。旧 `mode=plan, prePlanMode=yolo` 兼容自动批准；显式 `planEnabled=false` 仍拒绝退出。`build`、`edit`、`guarded` 等其他基础权限需要审批，不能用旧 `prePlanMode=yolo` 覆盖当前权限。自动批准沿用原始计划保存、取消和持久化错误路径，不新增协议或状态。
 - 副作用：`sideEffectScope: "session"`，不是 read-only。
 - 并发：不安全，必须串行。
 - 失败：
@@ -49,10 +49,10 @@ ZCode 第一版不引入 plan file、auto mode gate、teammate mailbox、专用 
 
 模型可见说明需覆盖：
 
-- 只在 plan mode 中、已经完成实现计划、准备交给用户审批时调用。
+- 只在 plan mode 中、已经完成实现计划、准备提交批准并实施时调用。
 - 工具必须通过 `plan` 参数传入完整计划；模型不要假设存在 plan file，也不要只发空输入。
 - `plan` 参数就是用户审批时看到的内容，必须完整、明确、可执行。
-- 正常模式下调用本工具会请求用户审批；从 `yolo` 进入 plan 时，本工具直接退出回 `yolo`，不会请求审批。
+- 其他基础权限下调用本工具会请求用户审批；当前基础权限为 `yolo` 时本工具自动批准并关闭 Plan，模型继续实施，不另问是否同意或等待确认。成功结果表述计划已批准，不把自动批准描述为一次用户明确点击。
 - 只用于需要写代码的实现任务；纯研究、搜索文件、阅读文件、理解代码库时不要调用。
 - 若需求或方案仍有未解问题，先用 `AskUserQuestion` 澄清。
 - 不要用 `AskUserQuestion` 问“计划是否可以”或“是否继续”；审批就是本工具职责。
@@ -137,7 +137,8 @@ runtime 实现负责保存 `prePlanMode`、更新 `config.mode`、写入 `Sessio
 
 - contracts：输入输出 schema 成功/失败，JSON Schema 投影。
 - core：registry 暴露两个工具；metadata/permission 不伪装 read-only。
-- permission：`EnterPlanMode` 直接 allow；`ExitPlanMode` 在非 yolo 进入的 plan mode 下请求审批，在从 yolo 进入的 plan mode 下直接 allow；两者都不会被 read-only 禁令误挡。
+- permission：`EnterPlanMode` 直接 allow；`ExitPlanMode` 按当前基础权限判定，yolo 自动 allow，build/edit/guarded 请求审批；覆盖独立状态、legacy prePlanMode、显式 Plan=false 和已降级权限；两者都不会被 read-only 禁令误挡。
+- executor：yolo 进入/退出无 permission broker 调用和 permission requested/resolved 事件，返回 approved=true 并保存原始计划；不伪称用户点击批准。独立 Plan 关闭后仍保留 yolo，允许实施，退出前写入仍被限制；其他交互工具与 alwaysAsk 不因自动计划批准而放行。
 - permission：其他工具在 plan 下先过 Plan 闸门再按原模式判定，plan 不比原模式宽；
   需审批的只读工具交给原模式，非只读 MCP 在 build/edit 下单次询问且 allow 规则不能跳过。
   规则见 [Plan Mode Approval Boundary](../../../../../../docs/plan-mode-approval-boundary.md)。

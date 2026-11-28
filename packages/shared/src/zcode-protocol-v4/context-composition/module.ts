@@ -1,6 +1,7 @@
 /**
  * context-composition 模块清单（architecture-governance managed 模块）。
  * 范围：context 组成的 v4 线格式（本目录）、CLI 侧分类/预演/修订号/协议处理、App 侧查询与通知。
+ * 包含 native 请求次数压缩的策略/状态 schema；bootstrap 拥有策略准入，core 拥有计数与压缩。
  * 规格：apps/zcode-cli/docs/design/v2/model/context-composition.md。
  * 层：app。修改 requires 时同步更新 architecture-policy.yaml（检查器会校验两者一致）。
  */

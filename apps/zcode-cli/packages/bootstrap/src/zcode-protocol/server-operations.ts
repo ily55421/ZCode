@@ -2956,9 +2956,7 @@ interface LegacyGoalContinuation {
   canContinue: boolean;
 }
 
-function resolveLegacyGoalContinuation(
-  record: ZCodeProtocolSessionRecord,
-): LegacyGoalContinuation {
+function resolveLegacyGoalContinuation(record: ZCodeProtocolSessionRecord): LegacyGoalContinuation {
   const isPlanMode = record.app.runtime.getPlanEnabled?.() ?? record.app.getMode?.() === "plan";
   return { isPlanMode, canContinue: !isPlanMode && !record.activeAbortController };
 }
@@ -4039,6 +4037,14 @@ async function createRecord(
   };
   // app 一旦物化就交给生命周期执行面持有。订阅接线抛错时也必须能找到并释放它。
   context.sessions.set(sessionId, record);
+  // 新建、fork 与冷恢复都走这一物化边界：已注册的 workspace 策略不能只覆盖当前活跃会话。
+  if (typeof record.app.runtime.setRequestCompactionPolicy === "function" &&
+      typeof record.app.runtime.getRequestCompactionStatus === "function") {
+    context.requestCompactionPolicies?.registerRuntime({
+      workspaceKey: workspace.workspaceKey,
+      runtime: record.app.runtime,
+    });
+  }
   context.assertServing?.();
   let subscribed = true;
   let unsubscribeSessionEvents = () => {};
