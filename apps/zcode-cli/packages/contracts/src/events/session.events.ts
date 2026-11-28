@@ -51,6 +51,7 @@ import type { SkillTelemetryMetadata } from "../skills/index.js";
 import type { ModelApiErrorPhase, ModelFailureExceptionKind } from "../telemetry/index.js";
 import type { ToolSideEffectScope } from "../tools/contract.js";
 import type { SavedWorkflowScope } from "../tools/saved-workflow.js";
+import type { ToolExecutionTelemetry } from "../tools/performance.js";
 import type { GoalCompletionVerificationOutput, SessionGoal } from "../tools/target.js";
 import type { ToolResultDisplayPayload } from "../tools/tool-result-metadata.js";
 import type {
@@ -1004,6 +1005,8 @@ export interface ToolCallErrorPayload {
   skillMetadata?: SkillTelemetryMetadata;
   /** 执行时 ToolEntry 的插件归属，不从工具名称推断。 */
   pluginId?: string;
+  /** 失败或提前终止时的阶段耗时；不进入模型可见的错误正文。 */
+  performance?: ToolExecutionTelemetry;
 }
 
 export interface ToolBatchCompletePayload {

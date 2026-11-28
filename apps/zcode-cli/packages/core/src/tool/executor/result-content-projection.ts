@@ -7,6 +7,7 @@ import { findOfficialCuaFrameContentPair } from "@zcode/zcode-cua/frame-contract
 import type { ToolEntry, ToolResultSerialization } from "../types.js";
 
 const TOOL_REFERENCE_TEXT_TRUNCATION_MARKER = "[Tool result text truncated by resultBudget]";
+const UTF16_BOUNDARY_LOOKAHEAD = 1;
 
 export function projectToolReferenceContent(
   modelContent: ModelMessageContent,
@@ -181,7 +182,12 @@ function fitStringToBytes(value: string, maxBytes: number, direction: "head" | "
   if (maxBytes <= 0) return "";
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
 
-  const chars = Array.from(value);
+  // 原实现为少量预览展开整份大输出；UTF-8 字节数不少于 UTF-16 码元数，
+  // 只需搜索预算附近。额外保留一个码元，使窗口边缘截开的代理项必定落在预算外。
+  const maxCandidateChars = Math.floor(maxBytes) + UTF16_BOUNDARY_LOOKAHEAD;
+  const candidateValue =
+    direction === "tail" ? value.slice(-maxCandidateChars) : value.slice(0, maxCandidateChars);
+  const chars = Array.from(candidateValue);
   let low = 0;
   let high = chars.length;
   while (low < high) {

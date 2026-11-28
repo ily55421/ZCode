@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { CommandExecutionTelemetry, ToolExecutionTelemetry } from "@zcode/contracts";
+import type {
+  CommandExecutionTelemetry,
+  ToolExecutionTelemetry,
+  ToolExecutionTelemetryDetail,
+} from "@zcode/contracts";
 import type { ToolExecutionContext } from "../types.js";
 import { analyzeBashCommand } from "./bash-command-parser.js";
 import { BASH_COMMAND_REGISTRY } from "./generated/bash-command-registry.js";
@@ -8,6 +12,29 @@ const COMMAND_HASH_LENGTH = 16;
 const COMMAND_HASH_EDGE_CHARS = 4096;
 const COMMAND_CLASSIFY_PREFIX_CHARS = 2048;
 const MAX_COMMAND_IDENTITY_PARSE_CHARS = 8 * 1024;
+const SAFE_COMMAND_CATEGORIES = new Set([
+  "build",
+  "empty",
+  "git",
+  "network",
+  "other",
+  "package",
+  "search",
+  "test",
+]);
+const TOOL_COMMAND_STATUSES = new Set([
+  "backgrounded",
+  "cancelled",
+  "completed",
+  "failed",
+  "spawn_error",
+  "timed_out",
+]);
+
+type FilesystemTelemetryDetail = Extract<
+  ToolExecutionTelemetryDetail,
+  { kind: "filesystem" | "patch" }
+>;
 
 export function roundNonNegativeMs(ms: number): number {
   if (!Number.isFinite(ms)) return 0;
@@ -106,6 +133,11 @@ export function compactToolExecutionTelemetry(
   const compact: ToolExecutionTelemetry = {
     ...(perf.totalMs !== undefined ? { totalMs: perf.totalMs } : {}),
     ...(perf.permissionWaitMs !== undefined ? { permissionWaitMs: perf.permissionWaitMs } : {}),
+    ...(perf.preHookMs !== undefined ? { preHookMs: perf.preHookMs } : {}),
+    ...(perf.handlerMs !== undefined ? { handlerMs: perf.handlerMs } : {}),
+    ...(perf.serializationMs !== undefined ? { serializationMs: perf.serializationMs } : {}),
+    ...(perf.artifactWriteMs !== undefined ? { artifactWriteMs: perf.artifactWriteMs } : {}),
+    ...(perf.postHookMs !== undefined ? { postHookMs: perf.postHookMs } : {}),
     ...(perf.detail ? { detail: perf.detail } : {}),
   };
   return Object.keys(compact).length > 0 ? compact : undefined;
@@ -115,6 +147,72 @@ export function mergeToolExecutionTelemetry(
   ...items: (ToolExecutionTelemetry | undefined)[]
 ): ToolExecutionTelemetry | undefined {
   return compactToolExecutionTelemetry(Object.assign({}, ...items));
+}
+
+/** JSONL 日志只保留数值和闭集类别，不包含命令名、hash、参数或命令正文。 */
+export function projectSafeToolExecutionTelemetryDetail(
+  detail: ToolExecutionTelemetry["detail"],
+): Record<string, unknown> | undefined {
+  if (!detail || typeof detail !== "object") return undefined;
+
+  switch (detail.kind) {
+    case "command": {
+      const command = projectNumericFields(detail.command, [
+        "runMs",
+        "firstOutputMs",
+        "noOutputMs",
+        "outputBytes",
+        "count",
+      ]);
+      if (typeof detail.command.exitCode === "number" && Number.isInteger(detail.command.exitCode)) {
+        command.exitCode = detail.command.exitCode;
+      }
+      if (typeof detail.command.timedOut === "boolean") command.timedOut = detail.command.timedOut;
+      if (TOOL_COMMAND_STATUSES.has(detail.command.status)) command.status = detail.command.status;
+      if (SAFE_COMMAND_CATEGORIES.has(detail.command.category ?? "")) {
+        command.category = detail.command.category;
+      }
+      return { kind: detail.kind, command };
+    }
+    case "filesystem":
+      return { kind: detail.kind, filesystem: projectFilesystemFields(detail.filesystem) };
+    case "patch":
+      return {
+        kind: detail.kind,
+        filesystem: projectFilesystemFields(detail.filesystem),
+        patch: projectNumericFields(detail.patch, ["matchMs", "hunkCount", "matchAttempts"]),
+      };
+  }
+}
+
+function projectFilesystemFields(filesystem: FilesystemTelemetryDetail["filesystem"]): Record<string, unknown> {
+  const projected = projectNumericFields(filesystem, [
+    "readMs",
+    "writeMs",
+    "fileCount",
+    "totalBytes",
+    "maxFileBytes",
+  ]);
+  if (
+    filesystem.workspaceKind === "local" ||
+    filesystem.workspaceKind === "remote" ||
+    filesystem.workspaceKind === "unknown"
+  ) {
+    projected.workspaceKind = filesystem.workspaceKind;
+  }
+  return projected;
+}
+
+function projectNumericFields(source: object, keys: readonly string[]): Record<string, unknown> {
+  const values = source as Record<string, unknown>;
+  const projected: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = values[key];
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+      projected[key] = value;
+    }
+  }
+  return projected;
 }
 
 export function attachToolExecutionTelemetry<T extends object>(

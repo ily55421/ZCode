@@ -3,12 +3,14 @@ import {
   createCoreError,
   traceContextToLogContext,
   type ToolExecutionSpanWriter,
+  type ToolExecutionTelemetry,
   type TraceContext,
 } from "@zcode/contracts";
 import type { ExecutableToolCall, ToolEntry, ToolExecutionResult } from "../types.js";
 import { createErrorResult } from "./errors.js";
 import { emitToolCallError } from "./events.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
+import { elapsedMsSince } from "../handlers/tool-perf.js";
 
 /** 空名不查表，走 registry-miss 生命周期；查表与报错共用这一个判定。 */
 export function isEmptyToolName(toolName: string): boolean {
@@ -29,6 +31,7 @@ export async function lookupToolEntry(
   options: ToolExecuteOptions | undefined,
   traceContext: TraceContext,
   telemetry: ToolExecutionSpanWriter | undefined,
+  totalStartedAt: number,
 ): Promise<{ entry?: ToolEntry; cancelled?: ToolExecutionResult }> {
   if (isEmptyToolName(toolCall.name)) return {};
   const registered = deps.registry.get(toolCall.name);
@@ -52,8 +55,19 @@ export async function lookupToolEntry(
       toolCall,
       createCoreError(CoreErrorType.ToolCancelled, "Tool execution cancelled"),
     );
+    const performance: ToolExecutionTelemetry = { totalMs: elapsedMsSince(totalStartedAt) };
+    result.performance = performance;
     const turnId = traceContext.turnId ?? deps.turnId;
-    await emitToolCallError(deps, toolCall.id, traceContext, turnId, result.error);
+    await emitToolCallError(
+      deps,
+      toolCall.id,
+      traceContext,
+      turnId,
+      result.error,
+      undefined,
+      undefined,
+      performance,
+    );
     telemetry?.finishCancelled("abort_signal");
     return { cancelled: result };
   }

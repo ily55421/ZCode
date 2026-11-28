@@ -17,16 +17,24 @@ export const TASK_OUTPUT_PROVIDER_DESCRIPTION = `DEPRECATED: Background tasks re
 - Retrieves output from a running or completed task (background shell, agent, or remote session)
 - Takes a task_id parameter identifying the task
 - Returns the task output along with status information
-- Use block=true (default) to wait for task completion
-- Use block=false for non-blocking check of current status
-- Task IDs can be found using the /tasks command
-- Works with all task types: background shells, async agents, and remote sessions`;
+- Use \`block=false\` for an immediate status/output snapshot (default).
+- Use \`block=true\` only when waiting for completion is necessary; each wait is capped at 30 seconds.
+- A timeout returns the latest task status and output (or \`task:null\` if the task was removed). It ends only this wait and never stops the background task.
+- Prefer completion notifications; do not repeatedly call blocking \`TaskOutput\` while a task is running. For Bash, read the output file when the task completes.
+- Task IDs can be found using the /tasks command; all registered background task types are supported.`;
 
 export const TaskOutputInputSchema = z
   .object({
     task_id: z.string().describe("The task ID to get output from"),
-    block: semanticBoolean(z.boolean().default(true)).describe("Whether to wait for completion"),
-    timeout: z.number().min(0).max(600_000).default(30_000).describe("Max wait time in ms"),
+    block: semanticBoolean(z.boolean().default(false)).describe(
+      "Whether to wait for completion (max 30 seconds)",
+    ),
+    timeout: z
+      .number()
+      .min(0)
+      .max(30_000)
+      .default(30_000)
+      .describe("Max wait time in ms (up to 30 seconds)"),
   })
   .strict();
 

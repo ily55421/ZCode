@@ -11,6 +11,7 @@ import {
   modelMessageContentToText,
   traceContextToLogContext,
   type ToolExecutionSpanWriter,
+  type ToolExecutionTelemetry,
   type SessionEvent,
 } from "@zcode/contracts";
 import {
@@ -64,7 +65,12 @@ import {
   withTerminalToolTurnStop,
   withWorkflowRefineDeniedFollowUp,
 } from "./turn-control.js";
-import { mergeToolExecutionTelemetry, readToolExecutionTelemetry } from "../handlers/tool-perf.js";
+import {
+  elapsedMsSince,
+  mergeToolExecutionTelemetry,
+  projectSafeToolExecutionTelemetryDetail,
+  readToolExecutionTelemetry,
+} from "../handlers/tool-perf.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
 import {
   createUnparsedToolInputError,
@@ -87,17 +93,32 @@ export async function executeToolCall(
   toolCall: ExecutableToolCall,
   options?: ToolExecuteOptions,
 ): Promise<ToolExecutionResult> {
+  const totalStartedAt = Date.now();
+  const traceContext =
+    options?.traceContext ??
+    deps.traceContext ??
+    createRootTraceContext({ sessionId: deps.sessionId, turnId: deps.turnId });
   const admission = resolveDeferredToolCall(toolCall, options?.toolSearch, deps.registry);
   if (admission.error) {
     const result = createErrorResult(admission.call, admission.error);
+    const performance = attachToolTerminalPerformance(result, totalStartedAt);
     await emitToolCallError(
       deps,
       toolCall.id,
-      options?.traceContext ??
-        deps.traceContext ??
-        createRootTraceContext({ sessionId: deps.sessionId, turnId: deps.turnId }),
+      traceContext,
       deps.turnId,
       result.error,
+      undefined,
+      undefined,
+      performance,
+    );
+    logPreflightToolTerminal(
+      deps,
+      result,
+      traceContext,
+      "admission",
+      performance,
+      elapsedMsSince(totalStartedAt),
     );
     return result;
   }
@@ -105,7 +126,6 @@ export async function executeToolCall(
   toolCall = admission.call.modelCallWrapper
     ? { ...admission.call, input: structuredClone(admission.call.input) }
     : admission.call;
-  const totalStartedAt = Date.now();
   const entry = isEmptyToolName(toolCall.name) ? undefined : deps.registry.get(toolCall.name);
   const canonicalToolCall =
     entry && toolCall.name !== entry.metadata.name
@@ -117,6 +137,45 @@ export async function executeToolCall(
   return runToolCallWithTelemetry(deps, telemetryToolCall, options, (telemetry) =>
     executeToolCallImpl(deps, backgroundTasks, toolCall, totalStartedAt, options, telemetry),
   );
+}
+
+function attachToolTerminalPerformance(
+  result: ToolExecutionResult,
+  totalStartedAt: number,
+): ToolExecutionTelemetry {
+  const performance: ToolExecutionTelemetry = {
+    ...(result.performance ?? {}),
+    totalMs: elapsedMsSince(totalStartedAt),
+  };
+  result.performance = performance;
+  return performance;
+}
+
+function logPreflightToolTerminal(
+  deps: ToolExecutorDeps,
+  result: ToolExecutionResult,
+  traceContext: ReturnType<typeof createRootTraceContext>,
+  stage: string,
+  performance: ToolExecutionTelemetry,
+  terminalDurationMs: number,
+): void {
+  const safeDetail = projectSafeToolExecutionTelemetryDetail(performance.detail);
+  deps.logger?.info("Tool call terminated before handler", {
+    ...traceContextToLogContext(traceContext),
+    durationMs: performance.totalMs,
+    event: "tool.call.terminal",
+    module: "core.tool.executor",
+    outcome: result.error?.type ?? "unknown",
+    performance: {
+      totalMs: performance.totalMs,
+      stage,
+      terminalDurationMs,
+      ...(safeDetail ? { detail: safeDetail } : {}),
+    },
+    status: result.error?.type === CoreErrorType.ToolCancelled ? "cancelled" : "failed",
+    toolCallId: result.toolCallId,
+    toolName: result.toolName,
+  });
 }
 
 async function executeToolCallImpl(
@@ -133,8 +192,27 @@ async function executeToolCallImpl(
     deps.traceContext ??
     createRootTraceContext({ sessionId: deps.sessionId, turnId: deps.turnId });
   const emptyToolName = isEmptyToolName(toolCall.name);
-  const lookup = await lookupToolEntry(deps, toolCall, options, parentTraceContext, telemetry);
-  if (lookup.cancelled) return lookup.cancelled;
+  const lookup = await lookupToolEntry(
+    deps,
+    toolCall,
+    options,
+    parentTraceContext,
+    telemetry,
+    totalStartedAt,
+  );
+  if (lookup.cancelled) {
+    const performance =
+      lookup.cancelled.performance ?? attachToolTerminalPerformance(lookup.cancelled, totalStartedAt);
+    logPreflightToolTerminal(
+      deps,
+      lookup.cancelled,
+      parentTraceContext,
+      "lookup",
+      performance,
+      elapsedMsSince(totalStartedAt),
+    );
+    return lookup.cancelled;
+  }
   const model = options?.model ?? deps.model;
   const modelContractContext = { model };
   let entry = lookup.entry
@@ -179,6 +257,7 @@ async function executeToolCallImpl(
     result.modelContent = `<tool_use_error>Error: No such tool available: ${toolCall.name}${reason}</tool_use_error>`;
     // registry miss 发生在 handler/ToolCallStarted 之前；旧代码只把失败
     // 返回给 provider，没有发布 ToolCallError，V4 tool row 因而永久停在 inputStreaming。
+    const performance = attachToolTerminalPerformance(result, totalStartedAt);
     await emitToolCallError(
       deps,
       toolCall.id,
@@ -187,11 +266,18 @@ async function executeToolCallImpl(
       result.error,
       undefined,
       pluginId,
+      performance,
     );
     deps.logger?.warn("Tool call rejected because the tool is not registered", {
       ...traceContextToLogContext(traceContext),
+      durationMs: performance.totalMs,
       event: "tool.call.not_found",
       module: "core.tool.executor",
+      performance: {
+        totalMs: performance.totalMs,
+        stage: "lookup",
+        terminalDurationMs: elapsedMsSince(totalStartedAt),
+      },
       status: "failed",
       toolCallId: toolCall.id,
       toolName: toolCall.name,
@@ -211,6 +297,7 @@ async function executeToolCallImpl(
         error instanceof Error ? error.message : "Tool instance is unavailable",
       ),
     );
+    const performance = attachToolTerminalPerformance(result, totalStartedAt);
     await emitToolCallError(
       deps,
       canonicalToolCall.id,
@@ -219,6 +306,15 @@ async function executeToolCallImpl(
       result.error,
       undefined,
       pluginId,
+      performance,
+    );
+    logPreflightToolTerminal(
+      deps,
+      result,
+      traceContext,
+      "retain_execution",
+      performance,
+      elapsedMsSince(totalStartedAt),
     );
     return result;
   }
@@ -237,7 +333,16 @@ async function executeToolCallImpl(
         canonicalToolCall,
         createCoreError(CoreErrorType.ToolCancelled, "Tool execution cancelled"),
       );
+      const performance = attachToolTerminalPerformance(result, totalStartedAt);
       telemetry?.finishCancelled("abort_signal");
+      logPreflightToolTerminal(
+        deps,
+        result,
+        traceContext,
+        "cancelled_before_handler",
+        performance,
+        elapsedMsSince(totalStartedAt),
+      );
       return result;
     }
 
@@ -249,8 +354,17 @@ async function executeToolCallImpl(
       );
       if (resolution.status === "failed") {
         const result = createErrorResult(canonicalToolCall, resolution.error);
-        const id = canonicalToolCall.id;
-        await emitToolCallError(deps, id, traceContext, turnId, result.error, undefined, pluginId);
+        const performance = attachToolTerminalPerformance(result, totalStartedAt);
+        await emitToolCallError(
+          deps,
+          canonicalToolCall.id,
+          traceContext,
+          turnId,
+          result.error,
+          undefined,
+          pluginId,
+          performance,
+        );
         if (resolution.cancelled) {
           telemetry?.finishCancelled("abort_signal");
         } else {
@@ -260,6 +374,14 @@ async function executeToolCallImpl(
             "cause" in resolution ? resolution.cause : result.error,
           );
         }
+        logPreflightToolTerminal(
+          deps,
+          result,
+          traceContext,
+          "lookup",
+          performance,
+          elapsedMsSince(totalStartedAt),
+        );
         return result;
       }
       // 切换为 live entry 后必须重新套用本轮模型契约投影，否则会绕过 resolveModelContract。
@@ -299,6 +421,7 @@ async function executeToolCallImpl(
       );
     if (initialInputValidation) {
       const result = createErrorResult(canonicalToolCall, initialInputValidation);
+      const performance = attachToolTerminalPerformance(result, totalStartedAt);
       // schema 失败与 registry miss 同属 handler/ToolCallStarted 之前的早退；旧代码
       // 只把失败回灌模型，没有发布 ToolCallError，V4 tool row 因而在整个 turn 里停在
       // inputStreaming（CreateWorkflow 卡持续显示「正在编写工作流」），模型重试后又叠一张。
@@ -310,8 +433,17 @@ async function executeToolCallImpl(
         result.error,
         undefined,
         pluginId,
+        performance,
       );
       telemetry?.finishFailed("validation", "parse", result.error);
+      logPreflightToolTerminal(
+        deps,
+        result,
+        traceContext,
+        "validation",
+        performance,
+        elapsedMsSince(totalStartedAt),
+      );
       return result;
     }
 
@@ -327,6 +459,7 @@ async function executeToolCallImpl(
         canonicalToolCall,
         createToolHandlerFailureError(canonicalToolCall, toolInputValidation),
       );
+      const performance = attachToolTerminalPerformance(result, totalStartedAt);
       await emitToolCallError(
         deps,
         canonicalToolCall.id,
@@ -335,10 +468,19 @@ async function executeToolCallImpl(
         result.error,
         undefined,
         pluginId,
+        performance,
       );
       // 工具专属校验以普通失败结果返回，不走 handler 执行的 try/catch 失败收口。
       // 先发出 ToolCallError 更新工具行，再显式标记遥测失败，避免被记录为 abandoned。
       telemetry?.finishFailed("validation", "parse", result.error);
+      logPreflightToolTerminal(
+        deps,
+        result,
+        traceContext,
+        "validation",
+        performance,
+        elapsedMsSince(totalStartedAt),
+      );
       return result;
     }
 
@@ -357,6 +499,7 @@ async function executeToolCallImpl(
           canonicalToolCall,
           createToolHandlerFailureError(canonicalToolCall, resolution),
         );
+        const performance = attachToolTerminalPerformance(result, totalStartedAt);
         await emitToolCallError(
           deps,
           canonicalToolCall.id,
@@ -365,13 +508,23 @@ async function executeToolCallImpl(
           result.error,
           undefined,
           pluginId,
+          performance,
         );
         telemetry?.finishFailed("validation", "parse", result.error);
+        logPreflightToolTerminal(
+          deps,
+          result,
+          traceContext,
+          "input_resolution",
+          performance,
+          elapsedMsSince(totalStartedAt),
+        );
         return result;
       }
       executionInput = resolution.input;
     }
 
+    const preHookStartedAt = Date.now();
     const preToolHookResult = await runPreToolUseHooks(
       deps,
       canonicalToolCall,
@@ -381,6 +534,7 @@ async function executeToolCallImpl(
       traceContext,
       options?.signal,
     );
+    const preHookMs = Math.max(0, Date.now() - preHookStartedAt);
     // 在各出口按需格式化：成功路径要先做凭据过滤再格式化（见下）；超长 context 会落盘，提前算好会多写一次文件。
     const formatPreToolHookContexts = () =>
       formatToolHookAdditionalContexts(
@@ -416,8 +570,17 @@ async function executeToolCallImpl(
         ),
         await formatPreToolHookContexts(),
       );
+      const performance = attachToolTerminalPerformance(result, totalStartedAt);
       telemetry?.setPermissionDecision("denied");
       telemetry?.finishDenied("policy_denied");
+      logPreflightToolTerminal(
+        deps,
+        result,
+        traceContext,
+        "pre_hook",
+        performance,
+        elapsedMsSince(totalStartedAt),
+      );
       return result;
     }
     if (preToolHookResult.updatedInput !== undefined) {
@@ -436,7 +599,16 @@ async function executeToolCallImpl(
           createErrorResult(canonicalToolCall, hookInputValidation),
           await formatPreToolHookContexts(),
         );
+        const performance = attachToolTerminalPerformance(result, totalStartedAt);
         telemetry?.finishFailed("validation", "parse", result.error);
+        logPreflightToolTerminal(
+          deps,
+          result,
+          traceContext,
+          "hook_input_validation",
+          performance,
+          elapsedMsSince(totalStartedAt),
+        );
         return result;
       }
     }
@@ -475,6 +647,7 @@ async function executeToolCallImpl(
         ),
         await formatPreToolHookContexts(),
       );
+      const performance = attachToolTerminalPerformance(result, totalStartedAt);
       if (result.error?.type === CoreErrorType.PermissionDenied) {
         telemetry?.finishDenied("user_denied");
       } else {
@@ -484,6 +657,14 @@ async function executeToolCallImpl(
           result.error,
         );
       }
+      logPreflightToolTerminal(
+        deps,
+        result,
+        traceContext,
+        "permission",
+        performance,
+        elapsedMsSince(totalStartedAt),
+      );
       return result;
     }
     executionInput = permissionResult.executionInput;
@@ -630,6 +811,7 @@ async function executeToolCallImpl(
         ...(inputAdjustments === undefined ? {} : { inputAdjustments }),
       };
 
+      const handlerStartedAt = Date.now();
       const output = await executeWithTimeout(
         entry.handler,
         executionInput,
@@ -639,6 +821,7 @@ async function executeToolCallImpl(
         entry,
         inputPreemption,
       );
+      const handlerMs = Math.max(0, Date.now() - handlerStartedAt);
       const durationMs = Date.now() - startTime;
       if (isToolHandlerFailure(output)) {
         // handler 用返回值表达可预期业务失败；这里只转换到既有异常控制流，
@@ -651,6 +834,7 @@ async function executeToolCallImpl(
       // 否则通用 resultBudget 会截断/重排 image_ref，或非 authority 路径会把引用剥掉。
       const modelOutputEntry = resolveModelOutputEntry(entry, output);
       failureStage = "serialize";
+      const serializationStartedAt = Date.now();
       let serialization = await serializeOutput(
         deps,
         output,
@@ -659,6 +843,7 @@ async function executeToolCallImpl(
         canonicalToolCall.id,
         executionAbortController.signal,
       );
+      const serializationMs = Math.max(0, Date.now() - serializationStartedAt);
       failureStage = "post_hook";
       // 修复原因：Hook 原来按“是否抛错”选事件；Bash 非零退出、MCP isError 不抛错，模型收到
       // is_error: true，Hook 却跑 PostToolUse。现在和 is_error 用同一判定（hooks.md「失败的定义」）：
@@ -669,6 +854,7 @@ async function executeToolCallImpl(
       const postToolHookEventName = outputIsError
         ? HookEventName.PostToolUseFailure
         : HookEventName.PostToolUse;
+      const postHookStartedAt = Date.now();
       const postToolHookResult = outputIsError
         ? await runPostToolUseFailureHooks(
             deps,
@@ -690,6 +876,7 @@ async function executeToolCallImpl(
             traceContext,
             options?.signal,
           );
+      const postHookMs = Math.max(0, Date.now() - postHookStartedAt);
       // 修复原因：Hook 文本原来拼进 tool result、占用它的预算；现在 tool result 只放工具原文，
       // Hook 文本由结算写成这批结果之后的附件。
       // 官方 CUA 帧的 image_ref 凭据不能经 Hook 文本进入模型上下文：去掉这类 context 并按截断记账。
@@ -727,8 +914,14 @@ async function executeToolCallImpl(
       });
       const perf = mergeToolExecutionTelemetry(readToolExecutionTelemetry(output), {
         permissionWaitMs,
-        // totalMs 是用户感知的工具生命周期：registry lookup、校验、Hook、权限等待、
-        // handler、序列化与 PostToolUse。durationMs 继续只表示 handler 主执行段。
+        preHookMs,
+        handlerMs,
+        serializationMs,
+        ...(serialization.artifactWriteMs === undefined
+          ? {}
+          : { artifactWriteMs: serialization.artifactWriteMs }),
+        postHookMs,
+        // totalMs 是用户感知的工具生命周期；阶段字段只记录各自的实际计时边界。
         totalMs: Date.now() - totalStartedAt,
       });
 
@@ -769,6 +962,7 @@ async function executeToolCallImpl(
         { entry },
       );
 
+      const resultEventPublishStartedAt = Date.now();
       await emitToolCallResult(
         deps,
         canonicalToolCall,
@@ -781,6 +975,9 @@ async function executeToolCallImpl(
         skillTelemetryMetadata,
         pluginId,
       );
+      const resultEventPublishMs = Math.max(0, Date.now() - resultEventPublishStartedAt);
+      const terminalDurationMs = elapsedMsSince(totalStartedAt);
+      const safePerformanceDetail = projectSafeToolExecutionTelemetryDetail(perf?.detail);
 
       await backgroundTasks.trackBackgroundTask(canonicalToolCall, output, traceContext, turnId);
 
@@ -789,6 +986,28 @@ async function executeToolCallImpl(
         durationMs,
         event: "tool.call.completed",
         module: "core.tool.executor",
+        performance: {
+          ...(perf?.totalMs === undefined ? {} : { totalMs: perf.totalMs }),
+          ...(perf?.permissionWaitMs === undefined
+            ? {}
+            : { permissionWaitMs: perf.permissionWaitMs }),
+          ...(perf?.preHookMs === undefined ? {} : { preHookMs: perf.preHookMs }),
+          ...(perf?.handlerMs === undefined ? {} : { handlerMs: perf.handlerMs }),
+          ...(perf?.serializationMs === undefined
+            ? {}
+            : { serializationMs: perf.serializationMs }),
+          ...(perf?.artifactWriteMs === undefined
+            ? {}
+            : { artifactWriteMs: perf.artifactWriteMs }),
+          ...(perf?.postHookMs === undefined ? {} : { postHookMs: perf.postHookMs }),
+          resultEventPublishMs,
+          terminalDurationMs,
+          ...(safePerformanceDetail ? { detail: safePerformanceDetail } : {}),
+          originalBytes: serialization.originalBytes,
+          modelVisibleBytes: serialization.returnedBytes,
+          outputTruncated: serialization.truncated,
+          artifactReferenced: Boolean(serialization.artifactPath),
+        },
         status: "completed",
         toolCallId: canonicalToolCall.id,
         toolName: canonicalToolCall.name,
@@ -842,9 +1061,11 @@ async function executeToolCallImpl(
       // 修复原因：同步子代理在 child session 就绪之后失败时，父 transcript 里原来没有结构化身份，
       // 冷加载只能从模型可见文本里找 agentId 行；失败结果也带上身份，结算写进 tool part。
       if (subagent) result = { ...result, subagent };
+      const failurePerformance = attachToolTerminalPerformance(result, totalStartedAt);
 
       // Skill 已解析成功后，serialize/post_hook 仍可能失败；错误事件也要保留
       // resolved metadata，否则失败的 Skill agent_step 无法归因到具体 skill。
+      const errorEventPublishStartedAt = Date.now();
       await emitToolCallError(
         deps,
         canonicalToolCall.id,
@@ -853,7 +1074,10 @@ async function executeToolCallImpl(
         result.error,
         skillTelemetryMetadata,
         pluginId,
+        failurePerformance,
       );
+      const errorEventPublishMs = elapsedMsSince(errorEventPublishStartedAt);
+      const terminalDurationMs = elapsedMsSince(totalStartedAt);
 
       deps.logger?.error(
         "Tool call failed",
@@ -863,6 +1087,12 @@ async function executeToolCallImpl(
           durationMs,
           event: "tool.call.failed",
           module: "core.tool.executor",
+          performance: {
+            totalMs: failurePerformance.totalMs,
+            stage: failureStage,
+            errorEventPublishMs,
+            terminalDurationMs,
+          },
           status: "failed",
           toolCallId: canonicalToolCall.id,
           toolName: canonicalToolCall.name,

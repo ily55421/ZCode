@@ -97,6 +97,11 @@ export const ToolExecutionTelemetrySchema = z
   .object({
     totalMs: z.number().int().nonnegative().optional(),
     permissionWaitMs: z.number().int().nonnegative().optional(),
+    preHookMs: z.number().int().nonnegative().optional(),
+    handlerMs: z.number().int().nonnegative().optional(),
+    serializationMs: z.number().int().nonnegative().optional(),
+    artifactWriteMs: z.number().int().nonnegative().optional(),
+    postHookMs: z.number().int().nonnegative().optional(),
     detail: ToolExecutionTelemetryDetailSchema.optional(),
   })
   .strict();

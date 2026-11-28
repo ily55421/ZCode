@@ -96,6 +96,7 @@ export async function emitToolCallError(
   error: ToolExecutionResult["error"],
   skillMetadata?: SkillTelemetryMetadata,
   pluginId?: string,
+  performance?: ToolExecutionTelemetry,
 ): Promise<void> {
   await deps.emitEvent({
     id: crypto.randomUUID() as any,
@@ -110,6 +111,7 @@ export async function emitToolCallError(
       error,
       ...(skillMetadata ? { skillMetadata } : {}),
       ...(pluginId ? { pluginId } : {}),
+      ...(performance ? { performance } : {}),
     },
   });
 }

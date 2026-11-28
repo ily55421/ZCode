@@ -48,6 +48,10 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
   `PostToolUseFailure:<ToolName> hook additional context:`。tool_result 字节、`is_error`、`ToolCallResult` 事件和 UI 不变
   （hooks.md「失败的定义」）。
 
+## 结果裁剪按当前程序基线复核（2026-11-28）
+
+本轮只优化 executor `result-content-projection.ts` 的 UTF-8 字节裁剪内部候选范围：按既有预算及头尾方向截取有界 UTF-16 窗口，再执行原有按码点二分。工具定义、参数、完整结果文本、预算、后缀、artifact、权限、取消、事件与 V4/UI 投影保持相同。以改动前当前源码的序列化耗时、返回字节及完整结果哈希为基线，同输入、预算、环境和采样次数复测；细节与 Unicode 边界验收见 [优化方案 7.1](efficiency-optimization-plan.md#71-当前程序自基线与结果裁剪复核2026-11-28)。
+
 ## Skill 结果的工作流工具未激活提示（2026-11-21）
 
 只改 `Skill` 工具结果的模型可见文本，且只在一种情况下：会话的动态工作流 mode 为 onDemand、工具面尚未激活、
@@ -1133,6 +1137,10 @@ description 使用精简基线文案：补齐按 agent ID 的 SendMessage 续跑
 后台 Bash 详情：新增只读 `v4/conversation/backgroundBashOutput`，通过 runtime 授权和
 execution port 固定尾读 8 KiB；不调用 TaskOutput，不改变模型工具、执行或通知合同。
 详情按需轮询、暂停跟随与终态保留合同见根目录 `docs/background-bash-output-details.md`。
+`TaskOutput` 是长任务的只读观察工具：`block` 默认 `false`，单次显式阻塞最多 `30000ms`；
+等待超时返回最新任务状态/输出，只结束当前观察，不取消后台进程。模型应优先使用完成通知，
+不得在任务仍运行时反复阻塞轮询。`timeout=0` 是即时快照；schema 上限为 `30000ms`。
+
 子会话冷恢复后，输出查询按 workId 沿现存会话/祖先 adapter 定位执行记录，仅 unavailable 继续查找；
 始终用原始 sessionId 校验归属，读取错误与 unsupported 原样返回，不创建 runtime 或迁移任务。
 详情查询仅返回状态、输出与文件入口所需字段，任务记录只保留 Bash 类型标记；必需 facade
@@ -3018,3 +3026,14 @@ Activity 冷恢复补充：合成结算显式标识来源，不预占真实 jour
 Activity 实时物化补充：live、严格回放与批量回放统一按 delta 的实际输入判断是否重建子代理投影。文本、推理和非子代理工具行不触发完整 child outcome 对账；子代理行变化、删除、相关权限或后台执行状态变化仍触发；合法 child 启动/停止即使没有可见 delta，也需更新身份校验与停止控制。未变化的 child 状态及结束时间不重复写入事务索引。用真实 publisher 的 continuous/replayable 路径验证万级历史下普通流无全表迭代和 outcome 写入。
 
 审批物化成本约束（2026-11-19）：pendingInteractions 变化仅在 child 等待身份集合改变时触发 child 物化，与 Bash 受阻集合使用相同依赖口径。主代理审批申请／解除不访问完整 child outcome 索引；同一 child 多个审批只在第一次进入等待、最后一次解除时更新其摘要，两种 delivery profile 均回归。
+
+## 工具阶段性能字段（首轮效率基线）
+
+`ToolCallResult.result.perf` 可选字段只放结构化统计，不包含命令正文、完整工具输出、凭据或 artifact 绝对路径。首轮新增 `preHookMs`、`handlerMs`、`serializationMs`、`artifactWriteMs`、`postHookMs`；继续使用现有 `totalMs` 与 `permissionWaitMs`。序列化字段只在序列化阶段执行后提供；`artifactWriteMs` 只在 artifact store 写入确实被尝试时提供。事件返回之后才可计算 `resultEventPublishMs`，该值放在同 trace 的工具完成结构化日志中，语义仅为 `emitToolCallResult` 的等待时间，不代表 storage commit 或消费者读取延迟。
+
+工具事件本身含 `traceId`/`toolCallId` 和结果字节/截断事实；并发组以现有 `batch_start` 的组索引和调用 ID 为准。下游需据此关联事件与 span，不从耗时差值推造缺失的队列、持久化或通知消费指标。详见 [效率优化方案](efficiency-optimization-plan.md)。
+### 工具终态耗时与安全内层统计增补
+
+统一计时起点在 `resolveDeferredToolCall` 之前。成功 `ToolCallResult.result.perf.totalMs` 与可选 `ToolCallError.performance.totalMs` 均从该起点计到终态事件发布之前；成功载荷原有 `duration` 仍保持 ToolCallStarted 到 handler 返回的口径。JSONL 完成/失败/提前终止日志写 `terminalDurationMs`，计到相应终态事件发布后；事件发布耗时仍不宣称为存储提交或 UI 消费耗时。提前结束日志使用固定阶段名，不记录工具输入。
+
+完成日志中的 Bash command、filesystem 与 patch `detail` 必须经白名单投影：仅保留耗时/计数/字节、状态和固定低基数类别；不写命令名、hash、命令/参数、完整输出或 artifact 路径。详情用于区分 Bash handler 自身成本与实际命令运行时间，投影测试必须断言敏感字段不进入 JSONL。无阶段事实时保持缺省，不填估值。

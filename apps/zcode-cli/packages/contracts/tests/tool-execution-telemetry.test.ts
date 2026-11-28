@@ -46,4 +46,22 @@ describe("ToolExecutionTelemetrySchema", () => {
       }),
     ).toThrow();
   });
+  it("接受非负的工具阶段耗时，并拒绝负耗时", () => {
+    expect(
+      ToolExecutionTelemetrySchema.parse({
+        preHookMs: 0,
+        handlerMs: 12,
+        serializationMs: 3,
+        artifactWriteMs: 2,
+        postHookMs: 1,
+      }),
+    ).toMatchObject({
+      preHookMs: 0,
+      handlerMs: 12,
+      serializationMs: 3,
+      artifactWriteMs: 2,
+      postHookMs: 1,
+    });
+    expect(() => ToolExecutionTelemetrySchema.parse({ handlerMs: -1 })).toThrow();
+  });
 });

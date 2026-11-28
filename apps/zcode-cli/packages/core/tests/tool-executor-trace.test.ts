@@ -2868,6 +2868,7 @@ describe("ToolExecutor trace propagation", () => {
     const turnId = createTurnId("tool-turn");
     const traceContext = createRootTraceContext({ sessionId, turnId });
     const events: SessionEvent[] = [];
+    const loggerInfo = vi.fn((_message: string, _context?: Record<string, unknown>) => undefined);
     const registry = createToolRegistry();
     const artifactStore = new RecordingArtifactStore();
     const rawOutput = { text: "artifact-output".repeat(20) };
@@ -2904,6 +2905,7 @@ describe("ToolExecutor trace propagation", () => {
       emitEvent: async (event) => {
         events.push(event);
       },
+      logger: { debug: () => {}, info: loggerInfo, warn: () => {}, error: () => {} } as never,
       permissionService: new PermissionService(defaultPermissionConfig),
       registry,
       sessionId,
@@ -2931,6 +2933,32 @@ describe("ToolExecutor trace propagation", () => {
       '<persisted-output>\nOutput too large (311 B). Full output saved to: /artifacts/artifact-1.json\n\nPreview (first 2 KB):\n{"text":"artifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-outputartifact-output"}\n</persisted-output>',
     );
     expect(payload.result.artifactPath).toBe("/artifacts/artifact-1.json");
+    expect(result.serialization?.artifactWriteMs).toEqual(expect.any(Number));
+    expect(payload.result.perf).toMatchObject({
+      permissionWaitMs: expect.any(Number),
+      preHookMs: expect.any(Number),
+      handlerMs: expect.any(Number),
+      serializationMs: expect.any(Number),
+      artifactWriteMs: expect.any(Number),
+      postHookMs: expect.any(Number),
+      totalMs: expect.any(Number),
+    });
+    expect(payload.result.perf.artifactWriteMs).toBeGreaterThanOrEqual(0);
+    const completionLog = loggerInfo.mock.calls.find(
+      ([message]) => message === "Tool call completed",
+    );
+    const completionFields = completionLog?.[1];
+    expect(completionFields).toMatchObject({
+      event: "tool.call.completed",
+      performance: {
+        resultEventPublishMs: expect.any(Number),
+        originalBytes: expect.any(Number),
+        modelVisibleBytes: expect.any(Number),
+        outputTruncated: true,
+        artifactReferenced: true,
+      },
+    });
+    expect(completionFields).not.toHaveProperty("artifactPath");
   });
 
   it("keeps hook context out of a persisted artifact preview", async () => {

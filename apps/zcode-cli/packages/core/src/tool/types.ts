@@ -635,6 +635,8 @@ export interface ToolResultSerialization {
   returnedBytes: number;
   truncated: boolean;
   budgetStrategy: ToolResultBudgetStrategy;
+  /** 实际调用 artifact store 时记录写入等待；不保存 artifact 路径。 */
+  artifactWriteMs?: number;
   artifactPath?: string;
 }
 

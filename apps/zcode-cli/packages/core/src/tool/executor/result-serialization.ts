@@ -102,6 +102,7 @@ export async function serializeOutput(
     (originalBytes > maxModelBytes || exceedsCharacterBudget) &&
     effectiveBudget.artifact?.enabled === true &&
     effectiveBudget.strategy === "artifact";
+  const artifactWriteStartedAt = shouldPersistArtifact && deps.artifactStore ? Date.now() : undefined;
   const artifact = shouldPersistArtifact
     ? await tryWriteToolArtifact(
         deps,
@@ -114,6 +115,10 @@ export async function serializeOutput(
         signal,
       )
     : undefined;
+  const artifactWriteMs =
+    artifactWriteStartedAt === undefined
+      ? undefined
+      : Math.max(0, Date.now() - artifactWriteStartedAt);
   const resolvedArtifactPath = artifact?.path ?? artifact?.uri ?? artifactPath;
 
   if (
@@ -171,6 +176,7 @@ export async function serializeOutput(
         returnedBytes: projectedBytes + structuredPayloadBytes,
         truncated: protectedProjection.truncated,
         budgetStrategy: effectiveBudget.strategy,
+        ...(artifactWriteMs === undefined ? {} : { artifactWriteMs }),
         artifactPath: resolvedArtifactPath,
       };
     }
@@ -189,6 +195,7 @@ export async function serializeOutput(
       returnedBytes: originalBytes,
       truncated: false,
       budgetStrategy: effectiveBudget.strategy,
+      ...(artifactWriteMs === undefined ? {} : { artifactWriteMs }),
       artifactPath: resolvedArtifactPath,
     };
   }
@@ -210,6 +217,7 @@ export async function serializeOutput(
         returnedBytes: Buffer.byteLength(persistedContent, "utf8"),
         truncated: true,
         budgetStrategy: effectiveBudget.strategy,
+        ...(artifactWriteMs === undefined ? {} : { artifactWriteMs }),
         artifactPath: resolvedArtifactPath,
       };
     }
@@ -231,6 +239,7 @@ export async function serializeOutput(
     returnedBytes: Buffer.byteLength(truncatedContent, "utf8"),
     truncated: true,
     budgetStrategy: effectiveBudget.strategy,
+    ...(artifactWriteMs === undefined ? {} : { artifactWriteMs }),
     artifactPath: resolvedArtifactPath,
   };
 }

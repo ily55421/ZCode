@@ -33,23 +33,24 @@ DEPRECATED: Background tasks return their output file path in the tool result, a
 - Retrieves output from a running or completed task (background shell, agent, or remote session)
 - Takes a task_id parameter identifying the task
 - Returns the task output along with status information
-- Use block=true (default) to wait for task completion
-- Use block=false for non-blocking check of current status
-- Task IDs can be found using the /tasks command
-- Works with all task types: background shells, async agents, and remote sessions
+- Use `block=false` for an immediate status/output snapshot (default).
+- Use `block=true` only when waiting for completion is necessary; each wait is capped at 30 seconds.
+- A timeout returns the latest task status and output (or `task:null` if the task was removed). It ends only this wait and never stops the background task.
+- Prefer completion notifications; do not repeatedly call blocking `TaskOutput` while a task is running. For Bash, read the output file when the task completes.
+- Task IDs can be found using the /tasks command; all registered background task types are supported.
 ```
 
 输入 schema 是 strict object：
 
-| 字段      | Provider schema                                                       | Runtime                             |
-| --------- | --------------------------------------------------------------------- | ----------------------------------- |
-| `task_id` | required string，`The task ID to get output from`                              | 空字符串报 `Task ID is required`    |
-| `block`   | required boolean，default `true`，`Whether to wait for completion`              | 省略时仍补默认值；额外兼容字符串 `"true"` / `"false"` |
-| `timeout` | required number，default `30000`，min `0`，max `600000`，`Max wait time in ms` | 省略时仍补默认值；单位毫秒          |
+| 字段      | Provider schema                                                                                  | Runtime                                                      |
+| --------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
+| `task_id` | required string，`The task ID to get output from`                                                | 空字符串报 `Task ID is required`                             |
+| `block`   | required boolean，default `false`，`Whether to wait for completion (max 30 seconds)`             | 省略时即时返回状态/输出；额外兼容字符串 `"true"` / `"false"` |
+| `timeout` | required number，default `30000`，min `0`，max `30000`，`Max wait time in ms (up to 30 seconds)` | 省略时为 30000；单位毫秒；等待不会结束后台任务               |
 
 Provider `input_schema.required` 固定为
-`["task_id", "block", "timeout"]`。其中 `block`、`timeout` 同时保留 runtime default；
-required 约束模型生成的 wire input，default 继续兼容本地别名、历史调用和手工调用。
+`["task_id", "block", "timeout"]`。`block` 默认 false；显式 true 时 timeout 最多 30000ms，
+timeout 到期返回最新任务快照；超时只结束当前 wait，不影响任务执行。
 
 工具只读、并发安全、无需审批。不声明 deferred-loading（`shouldDefer`），ZCode 当前不实现 ToolSearch 发现机制。
 
@@ -78,7 +79,7 @@ handler 在实际读取前仍重新检查 registry，覆盖校验后任务被删
 
 ```text
 running / pending + block=false -> not_ready + 当前 task
-running / pending + block=true  -> 每 100ms 轮询
+running / pending + block=true  -> 每 100ms 轮询，最多等待 30000ms
                                    terminal -> success + 当前 task
                                    timeout  -> timeout + 最新 task
                                    removed  -> timeout + task:null
@@ -91,6 +92,7 @@ terminal                         -> success + 当前 task
   provider-visible result。
 - `timeout=0` 不 sleep，直接返回当前快照。
 - abort 抛出 AbortError。
+- `block=true` 到达 30000ms 上限后返回最新可用快照；等待超时不取消任务，也不消费完成通知 claim。
 - 终态输出投影成功后再原子写入 `notified:true`；投影失败或 abort 不得消费通知 claim。
 - 完成通知入队前同样检查并写入 `notified`，保证 TaskOutput 与 completion 的竞争最多产生一次 `<task-notification>`。
 
@@ -174,6 +176,8 @@ provider adapters 或 desktop continuous / web remote replayable 的交付语义
 - provider tool name、description、input schema 与上述 golden 完全相等。
 - 两条 provider adapter 链路都原样传递 TaskOutput result 文本。
 - running Agent 即使尚无输出文件，仍返回 `not_ready` 和 `running`。
+- 默认省略 `block` 时立即返回 `not_ready` 与当前输出；单次 `block=true` 最多 30000ms，超时返回最新快照且后台任务继续运行。
+- `timeout > 30000ms` 被 strict input schema 拒绝；`timeout=0` 返回即时快照。
 - TaskOutput 读取终态与 completion notification 的两种竞争顺序都只产生一次通知。
 - 默认、最大、非法、数字前缀和小于截断前缀的 `TASK_MAX_OUTPUT_LENGTH`、8 MiB 文件尾读、100000 字符文本持久化均有 focused test。
 - Bash focused test 必须覆盖 canonical output file、运行中固定读取 30000 bytes 文件头部、
