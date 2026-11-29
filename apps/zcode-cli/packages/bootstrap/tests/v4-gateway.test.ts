@@ -640,6 +640,106 @@ describe("订阅与帧调度", () => {
     expect(host.errors.filter((entry) => entry.scope === "v4.telemetry.normalize")).toEqual([]);
   });
 
+  it.each(["completed", "failed", "cancelled"] as const)(
+    "整数协议 performance 经 V4 normalizer 实际发射 %s 终态 fact",
+    (outcome) => {
+      const host = makeHost();
+      const gateway = makeGateway(host);
+      const log = new EventLog();
+      gateway.ingest("session-1", sessionCreated(log));
+      gateway.ingest(
+        "session-1",
+        log.push(
+          SessionEventType.TurnStarted,
+          { turnNumber: 1, input: "private prompt", inputId: "command-precision" },
+          { turnId: "turn-precision" },
+        ),
+      );
+      gateway.ingest(
+        "session-1",
+        log.push(
+          SessionEventType.ToolCallScheduled,
+          {
+            toolCallId: "tool-precision",
+            toolName: "PrecisionProbe",
+            schedule: { parallelGroups: [["tool-precision"]], executionOrder: ["tool-precision"] },
+          },
+          { turnId: "turn-precision" },
+        ),
+      );
+      const performance = {
+        totalMs: 2,
+        permissionWaitMs: 0,
+        preHookMs: 0,
+        handlerMs: 1,
+        serializationMs: 0,
+        artifactWriteMs: 0,
+        postHookMs: 0,
+      };
+      if (outcome === "cancelled") {
+        gateway.ingest(
+          "session-1",
+          log.push(
+            SessionEventType.ToolCallError,
+            {
+              toolCallId: "tool-precision",
+              error: { type: "ToolCancelled", message: "cancelled" },
+              performance,
+            },
+            { turnId: "turn-precision" },
+          ),
+        );
+      } else {
+        gateway.ingest(
+          "session-1",
+          log.push(
+            SessionEventType.ToolCallResult,
+            {
+              toolCallId: "tool-precision",
+              duration: 2,
+              result: {
+                success: outcome === "completed",
+                content: "private tool output",
+                ...(outcome === "failed"
+                  ? { error: { type: "ToolExecutionFailed", message: "controlled failure" } }
+                  : {}),
+                perf: performance,
+              },
+            },
+            { turnId: "turn-precision" },
+          ),
+        );
+      }
+
+      const terminalFact = host.telemetryFacts.find(
+        (fact) =>
+          fact.kind === "tool.lifecycle" &&
+          fact.toolCallId === "tool-precision" &&
+          fact.phase === (outcome === "completed" ? "completed" : "failed"),
+      );
+      expect(terminalFact).toBeDefined();
+      expect(terminalFact).toMatchObject({
+        kind: "tool.lifecycle",
+        phase: outcome === "completed" ? "completed" : "failed",
+        toolCallId: "tool-precision",
+        ...(outcome === "cancelled" ? {} : { performance: { totalMs: 2, permissionWaitMs: 0 } }),
+      });
+      expect(host.telemetryNotifications).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            channel: "fact",
+            value: expect.objectContaining({
+              kind: "tool.lifecycle",
+              phase: outcome === "completed" ? "completed" : "failed",
+            }),
+          }),
+        ]),
+      );
+      expect(host.errors.filter((entry) => entry.scope === "v4.telemetry.normalize")).toEqual([]);
+      gateway.dispose();
+    },
+  );
+
   it("automation admission 与 CronCreate 成功结果只透传稳定关联 ID", () => {
     const host = makeHost();
     const gateway = makeGateway(host);

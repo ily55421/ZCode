@@ -228,6 +228,60 @@ Executor 继续唯一拥有调度中的活跃/待执行集合，不建立 sessio
 
 三种方式的结果 SHA-256 均为 `4fcd6d7ed138e12f956bcf69812b31d9ff59eb8e798ae422e6d3fb9190b8e476`，返回字节与截断状态一致。真实 writer 每组单独 flush；执行和 flush 时间分别统计，不相加各自的分位数。内存 logger 也收集 debug，所以条数不能直接用来比较 Info 写盘体量。真实模型任务 p50/p95、日志长期增长和多进程磁盘竞争仍未测。
 
+## 8.3 真实流量基准后的三项收敛（2026-11-29）
+
+状态：源码修复和每侧 32 个正式任务对照已完成，本次 15 项新增/变更回归通过；扩展回归存在失败与环境阻塞，详见 [本轮验证报告](../../../../../../docs/reports/tool-call-optimization-2026-11-29.md)。摘要请求 8→0，但最终受控耗时未证实改善；未替换安装包。依据 `docs/reports/tool-call-benchmark-4.0.4-2026-11-29.md` 的单任务观测；该样本不作为固定负载的优化前对照，也不推断真实 provider 的提速比例。
+
+### 合同与所有者
+
+- 工具耗时仍由 executor 的单调时钟产生，沿既有 performance 事件、V4 normalizer、严格 schema 和遥测 fact 发射路径传递；修复生产者与协议的精度冲突，保留非负、有限值校验。旧 durationMs、权限、执行结果和持久化口径不变；不得靠 catch 后丢弃 fact 作为修复。
+- 模型请求与自动压缩继续由当前 runtime/context owner 决策；复用已有 request preparation 与 compact 路径，只有能证明与任务无关或重复的工作才可省略。不删除有效历史、不合并有副作用工具、不增加第二套请求队列，不用工具次数硬停止任务。压缩请求自身的调用数、输入输出规模与代价须进入受控对照，不能只计算压缩后的输入下降。
+- 固定基准使用真实运行时及可控 provider/外部端口，固定模型标识、上下文、缓存字段、输出、并发预算、warmup 和样本数；至少 32 个完整任务，保留修改前源码指纹及 before/after 原始 JSON。真实网络、付费模型、冷启动进程与 UI 帧率未运行时明确记为未测，不能把 fake-port 数值当成真实端到端收益。
+
+```mermaid
+sequenceDiagram
+    participant R as Runtime / Context owner
+    participant M as Provider port
+    participant E as Existing scheduler / Executor
+    participant V as V4 normalizer / Schema
+    participant C as Desktop continuous / Mobile replayable
+    R->>M: 固定上下文请求或符合条件的 compact
+    M-->>R: 同批独立只读调用或最终输出
+    R->>E: 原安全元数据与保序边界
+    E-->>R: 唯一工具终态与原结果
+    E->>V: 既有 performance 精度合同
+    V-->>C: 同源 fact / 已有持久化重放
+```
+
+runtime 保留执行身份与取消所有权；desktop continuous 和 mobile replayable 消费同一事实，不新增 owner/lease、恢复队列或重放状态。迟到结果、后台终态去重与 gap repair 沿用当前边界，由定向回归验证。
+
+### 本地清理后的用量基线
+
+已确认的触发链：microcompact 替换旧 tool result → 后续 assistant 仍携带覆盖旧前缀的 provider usage → 紧接着的 auto-compact 使用旧窗口量，可能在新投影已低于阈值时请求摘要。修复归属 `maybeLocalMicrocompactRuntimeEntries` 的 copy-on-write 投影：从首个实际被清理的结果之后，使覆盖该结果的 assistant usage 失效，复用既有 `invalidateRuntimeTokenUsage`；此前的有效基线及未清理路径保持原样。新的主请求提交后自然提供新基线。原始 SessionStore 计费/缓存 usage、工具配对、清理范围和最近结果保留规则不变。无可用基线时沿用当前本地估算，不按省下的估算量直接扣减 provider 的真实 token。
+
+```mermaid
+sequenceDiagram
+    participant H as 原始历史 / SessionStore
+    participant P as Runtime 投影
+    participant A as Auto-compact policy
+    participant M as Provider
+    H->>P: 原消息与 usage（只读）
+    P->>P: 既有 microcompact 清理 + 受影响基线失效
+    P->>A: 当前消息 + 仍有效的前置基线或本地估算
+    A-->>P: 仅真实超过阈值时执行摘要
+    P->>M: 下一主请求
+    M-->>H: 新响应与原始 usage
+```
+
+回归须覆盖：最新及中间多个受影响基线、首个清理前的有效基线、未清理路径、源对象不变、缓存累计仍读原始记录、确实超限时仍摘要。固定任务需在相同脚本与用量字段下比较 compact 次数及其输入输出，不能只比较估算值。
+
+### 验收
+
+1. 小数毫秒工具终态可以经过真实 normalizer/schema 并发射；成功、失败和取消仍各只有一个终态；无效负数、NaN、Infinity 不被静默接受。
+2. 同一受控任务的必要结果、工具配对、输出哈希/字节保持一致；截断状态仅在事件实际提供时比较，缺失标记 `not_reported`，并以结果投影/预算定向回归补充验证。明确列出消除的重复准备或 compact 请求、请求数与上下文变化，未证实的模型行为收益标为未测。
+3. 至少 32 个完整任务成功，记录 nearest-rank P50/P95、模型与 compact 次数、工具数、输入输出体量和成功率；同时覆盖冷/热 MCP、安全并行/保序、后台通知及恢复的相关现有回归。各场景的运行时任务与适配器回归分开报告，不宣称单个样本覆盖所有真实外部服务。
+4. 执行受影响 CLI 包测试、根 typecheck/lint、CLI typecheck/lint、架构与差异检查。任何基线失败、环境阻塞或未运行项目均如实记录。
+
 ## 9. 本轮证据来源
 
 ### ADM（只读参考）
@@ -250,4 +304,4 @@ Executor 继续唯一拥有调度中的活跃/待执行集合，不建立 sessio
 - `apps/zcode-cli/docs/design/v2/tool/09-grep.md`
 - `apps/zcode-cli/docs/design/v2/tool/19-tool-search.md`
 
-本轮首阶段已落地成功路径阶段计时、结果事件发布等待和有界输出统计；真实任务样本已显示 Bash handler 是主要耗时来源，但尚未有可区分 Bash handler 内部运行时间的日志字段，也未完成同任务 ADM 对照。当前补充工作仅扩大终态与安全子阶段观测，不调整执行/并发语义；固定任务集 p50/p95 和优化收益仍待对照采样。执行与验证耗时凭证见 [本轮耗时日志](efficiency-optimization-execution-log.md)。
+本轮首阶段已落地成功路径阶段计时、结果事件发布等待和有界输出统计；真实任务样本已显示 Bash handler 是主要耗时来源，但尚未有可区分 Bash handler 内部运行时间的日志字段，也未完成同任务 ADM 对照。当前补充工作仅扩大终态与安全子阶段观测，不调整执行/并发语义；本节首阶段的真实 provider 优化收益仍未测；后续固定脚本任务集的 p50/p95、摘要请求数与验证限制见 8.3 及本轮验证报告。执行与验证耗时凭证见 [本轮耗时日志](efficiency-optimization-execution-log.md)。

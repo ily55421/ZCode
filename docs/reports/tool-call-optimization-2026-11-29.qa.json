@@ -1,0 +1,66 @@
+{
+  "generatedAt": "2026-11-29T10:14:40.302832+00:00",
+  "htmlSha256": "676beb6d829806f3bcd2f82067cf35f5d670ae36031c55be0daf7d350aeb9fd1",
+  "htmlBytes": 238823,
+  "uniqueIds": 8,
+  "embeddedEvidenceMatchesDisk": true,
+  "externalAssets": [],
+  "inlineJavaScript": [
+    {
+      "script": 1,
+      "exitCode": 0
+    }
+  ],
+  "originalReportLinkPresent": true,
+  "browser": {
+    "status": "completed_with_automation_fallback",
+    "url": "http://127.0.0.1:8765/tool-call-optimization-2026-11-29.html",
+    "desktop": {
+      "viewport": [
+        1440,
+        1000
+      ],
+      "documentWidth": 1425,
+      "horizontalPageOverflow": false,
+      "visualReview": "passed"
+    },
+    "mobile": {
+      "viewport": [
+        390,
+        844
+      ],
+      "documentWidth": 375,
+      "horizontalPageOverflow": false,
+      "visualReview": "passed",
+      "tablesAndChartScrollWithinOwnContainers": true
+    },
+    "nativeSvgAndTimingTableVisualReview": "passed",
+    "finalFailureReviewTextVerified": true,
+    "resourceRequestsObserved": [],
+    "exports": {
+      "comparisonJson": {
+        "visibleNodeClick": "passed",
+        "pageStatus": "已导出：导出对照 JSON",
+        "downloadEventIndividuallyObserved": false
+      },
+      "markdown": {
+        "visibleNodeClick": "passed",
+        "pageStatus": "已导出：完整文字报告",
+        "downloadEventObserved": true
+      },
+      "osFileCompletionAndDownloadedBytes": "not_independently_checked",
+      "embeddedPayloadEqualityToFiles": true
+    },
+    "automationLimitations": [
+      "Two role-locator click attempts timed out despite count=1, visible=true, enabled=true. Refreshed visible DOM and used its exact node; export status and markdown download event then succeeded."
+    ],
+    "screenshots": [
+      "C:/Users/dds/.zcode/cli/artifacts/sess_58d23b98-0331-4bc7-8fd5-d4922186f46e/call_wCyq3eclwuhuBJd8s0Wbv4qI-tool-result-ac9737c9-b4f7-4cc9-b3d1-09872e19e97a.png",
+      "C:/Users/dds/.zcode/cli/artifacts/sess_58d23b98-0331-4bc7-8fd5-d4922186f46e/call_QzqzFtJk4CDY9s541LG6JMey-tool-result-6dd5842a-d0d5-4189-bb0c-8d68c731d986.png",
+      "C:/Users/dds/.zcode/cli/artifacts/sess_58d23b98-0331-4bc7-8fd5-d4922186f46e/call_5zP5NJgpNTyK1uUO6uOre5FV-tool-result-3252537b-ad3d-4f83-bd88-ab4acc291421.png"
+    ],
+    "note": "Export implementation was exercised before the final evidence-only text refresh; final page was then reloaded and checked at both viewport widths. Final chart/timing screenshot is of the final page."
+  },
+  "printNative": "not_tested",
+  "completedAt": "2026-11-29T10:16:35.805344+00:00"
+}

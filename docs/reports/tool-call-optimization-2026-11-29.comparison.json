@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29T10:14:40.095019+00:00",
+  "beforeFile": "runtime-efficiency-before-2026-11-29-v2.json",
+  "afterFile": "runtime-efficiency-after-final-2026-11-29.json",
+  "formalTasksPerSide": 32,
+  "matchedOutputAndToolCountPairs": 32,
+  "matchedToolResultPairs": 80,
+  "harnessSha256": "5bec4e41bc1f91d5ea2a7a6bab00ab88a953eee34a62ad5f7de8462198e98d27",
+  "taskContractSha256": "ce1c75fb623ee794e43eba135482ee7fb53655dbe017ff09274aee4e217358ac",
+  "changedMeasuredSources": [
+    "apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+    "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts"
+  ],
+  "beforeSuccessRate": 1,
+  "afterSuccessRate": 1,
+  "before": {
+    "requestCounts": {
+      "main": 64,
+      "compact": 8
+    },
+    "requestInputBytes": {
+      "main": 397120,
+      "compact": 75016
+    },
+    "requestOutputBytes": {
+      "main": 8328,
+      "compact": 600
+    },
+    "providerInputTokens": {
+      "main": 84768,
+      "compact": 2560
+    },
+    "providerOutputTokens": {
+      "main": 2368,
+      "compact": 192
+    }
+  },
+  "after": {
+    "requestCounts": {
+      "main": 64,
+      "compact": 0
+    },
+    "requestInputBytes": {
+      "main": 396232,
+      "compact": 0
+    },
+    "requestOutputBytes": {
+      "main": 8328,
+      "compact": 0
+    },
+    "providerInputTokens": {
+      "main": 84768,
+      "compact": 0
+    },
+    "providerOutputTokens": {
+      "main": 2368,
+      "compact": 0
+    }
+  },
+  "percentiles": {
+    "before": {
+      "p50Ms": 25.35360000000037,
+      "p95Ms": 42.076200000001336
+    },
+    "after": {
+      "p50Ms": 28.251400000001013,
+      "p95Ms": 55.4191000000028
+    }
+  },
+  "scope": "Controlled AgentRuntime compact-baseline comparison; scripted provider usage is fixture data, not real provider latency, billing or monetary savings."
+}

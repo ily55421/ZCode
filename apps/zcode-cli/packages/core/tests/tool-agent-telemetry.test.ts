@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AgentExecutionTelemetryPort,
+  LogContext,
+  SessionEvent,
   ToolExecutionSpanWriter,
   ToolTraceStart,
 } from "@zcode/contracts";
 import {
   HookEventName,
+  SessionEventType,
+  ToolExecutionTelemetrySchema,
   createRootTraceContext,
   createSessionId,
   createToolCallId,
@@ -17,6 +21,156 @@ import { createToolExecutor } from "../src/tool/executor.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 
 describe("ToolExecutor Agent telemetry", () => {
+  it.each(["completed", "failed", "cancelled"] as const)(
+    "高精度单调时钟的 %s 终态遵守整数毫秒合同",
+    async (outcome) => {
+      let clock = 0;
+      const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 0.125));
+      try {
+        const emittedEvents: SessionEvent[] = [];
+        const diagnosticContexts: LogContext[] = [];
+        const logInfo = vi.fn((_message: string, context?: LogContext) => {
+          if (context) diagnosticContexts.push(context);
+        });
+        const registry = createToolRegistry();
+        registry.register({
+          inputSchema: {},
+          metadata: {
+            name: "PrecisionProbe",
+            concurrentSafe: true,
+            destructive: false,
+            needsApproval: false,
+            readOnly: true,
+            riskLevel: "low",
+            sideEffectScope: "none",
+          },
+          handler: async () => {
+            if (outcome === "failed") throw new Error("controlled failure");
+            return "fixed output";
+          },
+        });
+        const controller = new AbortController();
+        if (outcome === "cancelled") controller.abort();
+        const executor = createToolExecutor({
+          emitEvent: async (event) => {
+            emittedEvents.push(event);
+          },
+          logger: {
+            debug: vi.fn(),
+            error: vi.fn(),
+            info: logInfo,
+            warn: vi.fn(),
+          } as never,
+          permissionService: new PermissionService(defaultPermissionConfig),
+          registry,
+          sessionId: createSessionId("precision-probe"),
+          turnId: createTurnId("precision-probe-turn"),
+        });
+        const result = await executor.execute(
+          { id: createToolCallId("precision-probe-call"), input: {}, name: "PrecisionProbe" },
+          { signal: controller.signal },
+        );
+        expect(result.success).toBe(outcome === "completed");
+        expect(result.performance).toBeDefined();
+        expect(ToolExecutionTelemetrySchema.safeParse(result.performance).success).toBe(true);
+        expect(Number.isSafeInteger(result.performance?.totalMs)).toBe(true);
+        for (const duration of [
+          "totalMs",
+          "permissionWaitMs",
+          "preHookMs",
+          "handlerMs",
+          "serializationMs",
+          "artifactWriteMs",
+          "postHookMs",
+        ] as const) {
+          const value = result.performance?.[duration];
+          if (value !== undefined) expect(Number.isSafeInteger(value)).toBe(true);
+        }
+
+        const terminalEvent = emittedEvents.find(
+          (event) =>
+            event.type === SessionEventType.ToolCallResult ||
+            event.type === SessionEventType.ToolCallError,
+        );
+        const eventPerformance =
+          terminalEvent?.type === SessionEventType.ToolCallResult
+            ? terminalEvent.payload.result.perf
+            : terminalEvent?.type === SessionEventType.ToolCallError
+              ? terminalEvent.payload.performance
+              : undefined;
+        if (outcome === "cancelled") {
+          // 取消在 handler 前收口，executor 不发布 ToolCallError；performance 仍在本地结果上闭合。
+          expect(terminalEvent).toBeUndefined();
+        } else {
+          expect(terminalEvent).toBeDefined();
+          expect(eventPerformance).toBeDefined();
+          expect(ToolExecutionTelemetrySchema.safeParse(eventPerformance).success).toBe(true);
+          expect(eventPerformance?.totalMs).toBe(result.performance?.totalMs);
+        }
+
+        const terminalDiagnostic = diagnosticContexts.find(
+          (context) => context.event === "tool.execution.terminal",
+        );
+        expect(terminalDiagnostic?.durationMs).toEqual(expect.any(Number));
+        expect(Number.isInteger(terminalDiagnostic?.durationMs)).toBe(false);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
+  it.each([-0.125, Number.NaN, Number.POSITIVE_INFINITY])(
+    "不把非法单调时钟测量 %s 静默改写为零",
+    async (invalidElapsedMs) => {
+      let first = true;
+      const now = vi.spyOn(performance, "now").mockImplementation(() => {
+        if (first) {
+          first = false;
+          return 0;
+        }
+        return invalidElapsedMs;
+      });
+      try {
+        const registry = createToolRegistry();
+        registry.register({
+          inputSchema: {},
+          metadata: {
+            name: "InvalidClockProbe",
+            concurrentSafe: true,
+            destructive: false,
+            needsApproval: false,
+            readOnly: true,
+            riskLevel: "low",
+            sideEffectScope: "none",
+          },
+          handler: async () => "unexpected",
+        });
+        const controller = new AbortController();
+        controller.abort();
+        const executor = createToolExecutor({
+          emitEvent: async () => {},
+          permissionService: new PermissionService(defaultPermissionConfig),
+          registry,
+          sessionId: createSessionId("invalid-clock-probe"),
+          turnId: createTurnId("invalid-clock-probe-turn"),
+        });
+        const result = await executor.execute(
+          {
+            id: createToolCallId("invalid-clock-probe-call"),
+            input: {},
+            name: "InvalidClockProbe",
+          },
+          { signal: controller.signal },
+        );
+
+        expect(result.performance?.totalMs).toBe(invalidElapsedMs);
+        expect(ToolExecutionTelemetrySchema.safeParse(result.performance).success).toBe(false);
+      } finally {
+        now.mockRestore();
+      }
+    },
+  );
+
   it("在统一 Executor 边界使用 canonical tool name 包裹完整执行", async () => {
     const lifecycle: string[] = [];
     let start: ToolTraceStart | undefined;

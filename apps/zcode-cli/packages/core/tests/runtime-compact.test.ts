@@ -4822,132 +4822,152 @@ describe("AgentRuntime manual compact", () => {
     },
   );
 
-  it("microcompacts old tool results before a model follow-up request", async () => {
-    const sessionId = createSessionId("runtime-local-microcompact");
-    const eventStore = createTestSessionEventStore();
-    const toolRegistry = createToolRegistry();
-    const oldToolOutput = "old-tool-result-token ".repeat(120);
-    const latestToolOutput = "latest-tool-result-token ".repeat(80);
-    const requests: Array<{
-      messages: Array<{ role: string; content: string; toolCallId?: string }>;
-      toolNames: string[];
-    }> = [];
-    let normalRequestCount = 0;
+  it.each([
+    { highUsage: false, largeRemainder: false },
+    { highUsage: true, largeRemainder: false },
+    { highUsage: true, largeRemainder: true },
+  ])(
+    "microcompacts before follow-up with current usage: $highUsage, remaining pressure: $largeRemainder",
+    async ({ highUsage, largeRemainder }) => {
+      const sessionId = createSessionId("runtime-local-microcompact");
+      const eventStore = createTestSessionEventStore();
+      const toolRegistry = createToolRegistry();
+      const oldToolOutput = "old-tool-result-token ".repeat(120);
+      const latestToolOutput = "latest-tool-result-token ".repeat(largeRemainder ? 2_000 : 80);
+      const requests: Array<{
+        messages: Array<{ role: string; content: string; toolCallId?: string }>;
+        toolNames: string[];
+      }> = [];
+      let normalRequestCount = 0;
 
-    toolRegistry.register({
-      inputSchema: {},
-      metadata: {
-        concurrentSafe: true,
-        destructive: false,
-        name: "LargeRead",
-        needsApproval: false,
-        readOnly: true,
-        riskLevel: "low",
-        sideEffectScope: "none",
-      },
-      handler: async (input) =>
-        (input as { slot?: string }).slot === "old" ? oldToolOutput : latestToolOutput,
-    });
-
-    const runtime = createTestAgentRuntime(
-      sessionId,
-      {
-        compact: {
-          bufferTokens: 1_000,
-          contextWindow: 10_000,
-          microcompact: {
-            compactableToolNames: ["LargeRead"],
-            enabled: true,
-            keepRecentToolResults: 1,
-            minTokenSavings: 1,
-            thresholdTokens: 1,
-          },
-          summaryReserveTokens: 0,
+      toolRegistry.register({
+        inputSchema: {},
+        metadata: {
+          concurrentSafe: true,
+          destructive: false,
+          name: "LargeRead",
+          needsApproval: false,
+          readOnly: true,
+          riskLevel: "low",
+          sideEffectScope: "none",
         },
-        maxOutputTokens: 1,
-        mode: "yolo",
-        systemPrompt: "You are a local microcompact test agent.",
-      },
-      {
-        eventStore,
-        modelFactory: createTestModelFactory(
-          withStreamTextFromGenerateText({
-            async generateText(request) {
-              requests.push({
-                messages: request.messages.map((message) => ({
-                  role: message.role,
-                  content: providerContentToText(message.content),
-                  toolCallId: message.toolCallId,
-                })),
-                toolNames: request.tools?.map((tool) => tool.name) ?? [],
-              });
+        handler: async (input) =>
+          (input as { slot?: string }).slot === "old" ? oldToolOutput : latestToolOutput,
+      });
 
-              normalRequestCount++;
-              if (normalRequestCount === 1) {
-                return {
-                  finishReason: "tool-calls",
-                  providerMetadata: undefined,
-                  text: "",
-                  toolCalls: [{ id: "large-read-old", name: "LargeRead", input: { slot: "old" } }],
-                  usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 },
-                };
-              }
-
-              if (normalRequestCount === 2) {
-                return {
-                  finishReason: "tool-calls",
-                  providerMetadata: undefined,
-                  text: "",
-                  toolCalls: [
-                    { id: "large-read-latest", name: "LargeRead", input: { slot: "latest" } },
-                  ],
-                  usage: { inputTokens: 12, outputTokens: 1, totalTokens: 13 },
-                };
-              }
-
-              return {
-                finishReason: "stop",
-                providerMetadata: undefined,
-                text: "done after local microcompact",
-                usage: { inputTokens: 4, outputTokens: 4, totalTokens: 8 },
-              };
+      const runtime = createTestAgentRuntime(
+        sessionId,
+        {
+          compact: {
+            bufferTokens: 1_000,
+            contextWindow: 10_000,
+            microcompact: {
+              compactableToolNames: ["LargeRead"],
+              enabled: true,
+              keepRecentToolResults: 1,
+              minTokenSavings: 1,
+              thresholdTokens: 1,
             },
-          }) as never,
-        ),
-        toolRegistry,
-      },
-    );
+            summaryReserveTokens: 0,
+          },
+          maxOutputTokens: 1,
+          mode: "yolo",
+          systemPrompt: "You are a local microcompact test agent.",
+        },
+        {
+          eventStore,
+          modelFactory: createTestModelFactory(
+            withStreamTextFromGenerateText({
+              async generateText(request) {
+                requests.push({
+                  messages: request.messages.map((message) => ({
+                    role: message.role,
+                    content: providerContentToText(message.content),
+                    toolCallId: message.toolCallId,
+                  })),
+                  toolNames: request.tools?.map((tool) => tool.name) ?? [],
+                });
 
-    const result = await runtime.executeTurn("read two large files");
+                normalRequestCount++;
+                if (normalRequestCount === 1) {
+                  return {
+                    finishReason: "tool-calls",
+                    providerMetadata: undefined,
+                    text: "",
+                    toolCalls: [
+                      { id: "large-read-old", name: "LargeRead", input: { slot: "old" } },
+                    ],
+                    usage: { inputTokens: 10, outputTokens: 1, totalTokens: 11 },
+                  };
+                }
 
-    const events = await eventStore.getEvents(sessionId);
-    const microcompactBoundary = events.find(
-      (event) => event.type === SessionEventType.MicrocompactBoundary,
-    )?.payload as MicrocompactBoundaryPayload | undefined;
-    const finalRequestContext = requests
-      .at(-1)
-      ?.messages.map((message) => message.content)
-      .join("\n");
-    const finalToolMessages = requests
-      .at(-1)
-      ?.messages.filter((message) => message.role === "tool");
+                if (normalRequestCount === 2) {
+                  return {
+                    finishReason: "tool-calls",
+                    providerMetadata: undefined,
+                    text: "",
+                    toolCalls: [
+                      { id: "large-read-latest", name: "LargeRead", input: { slot: "latest" } },
+                    ],
+                    usage: highUsage
+                      ? {
+                          inputTokens: 9_500,
+                          outputTokens: 1,
+                          totalTokens: 9_501,
+                          cacheReadTokens: 8_000,
+                        }
+                      : { inputTokens: 12, outputTokens: 1, totalTokens: 13 },
+                  };
+                }
 
-    expect(result.response).toBe("done after local microcompact");
-    expect(events.some((event) => event.type === SessionEventType.CompactBoundary)).toBe(false);
-    expect(microcompactBoundary).toMatchObject({
-      clearedMessageCount: 1,
-      clearedToolCallIds: ["large-read-old"],
-      keptToolCallIds: ["large-read-latest"],
-      strategy: MicrocompactStrategy.LocalToolResultClear,
-      trigger: MicrocompactTrigger.TokenPressure,
-    });
-    expect(microcompactBoundary?.tokensSaved).toBeGreaterThan(0);
-    expect(finalToolMessages).toHaveLength(2);
-    expect(finalRequestContext).toContain("[Old tool result content cleared]");
-    expect(finalRequestContext).not.toContain("by microcompact");
-    expect(finalRequestContext).not.toContain("old-tool-result-token");
-    expect(finalRequestContext).toContain("latest-tool-result-token");
-  });
+                return {
+                  finishReason: "stop",
+                  providerMetadata: undefined,
+                  text: "done after local microcompact",
+                  usage: { inputTokens: 4, outputTokens: 4, totalTokens: 8 },
+                };
+              },
+            }) as never,
+          ),
+          toolRegistry,
+        },
+      );
+
+      const result = await runtime.executeTurn("read two large files");
+
+      const events = await eventStore.getEvents(sessionId);
+      const microcompactBoundary = events.find(
+        (event) => event.type === SessionEventType.MicrocompactBoundary,
+      )?.payload as MicrocompactBoundaryPayload | undefined;
+      const finalRequestContext = requests
+        .at(-1)
+        ?.messages.map((message) => message.content)
+        .join("\n");
+      const finalToolMessages = requests
+        .at(-1)
+        ?.messages.filter((message) => message.role === "tool");
+
+      expect(result.response).toBe("done after local microcompact");
+      expect(events.some((event) => event.type === SessionEventType.CompactBoundary)).toBe(
+        largeRemainder,
+      );
+      expect(microcompactBoundary).toMatchObject({
+        clearedMessageCount: 1,
+        clearedToolCallIds: ["large-read-old"],
+        keptToolCallIds: ["large-read-latest"],
+        strategy: MicrocompactStrategy.LocalToolResultClear,
+        trigger: MicrocompactTrigger.TokenPressure,
+      });
+      expect(microcompactBoundary?.tokensSaved).toBeGreaterThan(0);
+      if (!largeRemainder) {
+        expect(finalToolMessages).toHaveLength(2);
+        expect(finalRequestContext).toContain("[Old tool result content cleared]");
+        expect(finalRequestContext).not.toContain("by microcompact");
+        expect(finalRequestContext).not.toContain("old-tool-result-token");
+        expect(finalRequestContext).toContain("latest-tool-result-token");
+      }
+    },
+  );
 
   it("reactively compacts and retries when the provider reports context overflow", async () => {
     const sessionId = createSessionId("runtime-reactive-compact");

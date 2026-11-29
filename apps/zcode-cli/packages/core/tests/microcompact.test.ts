@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MicrocompactTrigger } from "@zcode/contracts";
 import { maybeLocalMicrocompactMessages } from "../src/compact/index.js";
 import type { RuntimeMessageEntry } from "../src/agent/message-history.js";
+import { estimateCurrentModelInputTokens } from "../src/runtime/methods/compact.js";
+import { buildProviderRequestMessages } from "../src/runtime/helpers/provider-request-messages.js";
 import {
   estimateRuntimeEntryTokens,
   getTrailingRuntimeUserEntries,
@@ -328,6 +330,16 @@ describe("local microcompact", () => {
           content: "prompt below the microcompact threshold",
         },
       },
+      {
+        message: { role: "assistant", content: "small response" },
+        tokens: {
+          input: 50_000,
+          output: 1,
+          reasoning: 0,
+          total: 50_001,
+          cache: { read: 40_000, write: 0 },
+        },
+      },
     ] satisfies RuntimeMessageEntry[];
 
     const result = maybeLocalMicrocompactRuntimeEntries({
@@ -422,10 +434,84 @@ describe("local microcompact", () => {
     expect(result.entries[0]).toBe(entries[0]);
     expect(result.entries[1]).toBe(entries[1]);
     expect(result.entries[2]).not.toBe(entries[2]);
-    expect(result.entries[3]).toBe(entries[3]);
+    expect(result.entries[3]).not.toBe(entries[3]);
     expect(result.entries[4]).toBe(entries[4]);
-    expect(result.entries[3]?.tokens).toEqual(latestTokens);
+    expect(result.entries[3]?.tokens).toEqual({
+      input: 0,
+      output: 0,
+      reasoning: 0,
+      cache: { read: 0, write: 0 },
+      total: 0,
+    });
+    expect(entries[3]?.tokens).toEqual(latestTokens);
   });
+
+  it.each([false, true])(
+    "清理旧结果后仅失效覆盖旧前缀的多个 usage，前置基线存在：%s",
+    (hasEarlierBaseline) => {
+      const usage = (input: number) => ({
+        input,
+        output: 10,
+        reasoning: 0,
+        cache: { read: input / 2, write: 0 },
+        total: input + 10,
+      });
+      const entries: RuntimeMessageEntry[] = [
+        {
+          message: {
+            role: "assistant",
+            content: "",
+            toolCalls: [{ id: "old", name: "Read", input: {} }],
+          },
+          ...(hasEarlierBaseline ? { tokens: usage(100) } : {}),
+        },
+        {
+          message: {
+            role: "tool",
+            content: "old-result ".repeat(1_000),
+            toolName: "Read",
+            toolCallId: "old",
+          },
+        },
+        {
+          message: {
+            role: "assistant",
+            content: "",
+            toolCalls: [{ id: "latest", name: "Read", input: {} }],
+          },
+          tokens: usage(30_000),
+        },
+        {
+          message: {
+            role: "tool",
+            content: "required latest result",
+            toolName: "Read",
+            toolCallId: "latest",
+          },
+        },
+        { message: { role: "assistant", content: "continue" }, tokens: usage(31_000) },
+      ];
+      const original = structuredClone(entries);
+      const result = maybeLocalMicrocompactRuntimeEntries({
+        entries,
+        config: { enabled: true, thresholdTokens: 1, minTokenSavings: 1, keepRecentToolResults: 1 },
+      });
+      const projection = buildProviderRequestMessages({
+        entries: result.entries,
+        applyCacheControl: false,
+      });
+
+      expect(result.payload?.clearedToolCallIds).toEqual(["old"]);
+      expect(
+        estimateCurrentModelInputTokens(projection.messages, projection.sourceEntries),
+      ).toBeLessThan(1_000);
+      expect(result.entries[0]).toBe(entries[0]);
+      expect(result.entries[2]?.tokens?.input).toBe(0);
+      expect(result.entries[4]?.tokens?.input).toBe(0);
+      expect(result.entries[3]).toBe(entries[3]);
+      expect(entries).toEqual(original);
+    },
+  );
 
   it("handles trailing runtime attachments as user-like entries", () => {
     const result = getTrailingRuntimeUserEntries([

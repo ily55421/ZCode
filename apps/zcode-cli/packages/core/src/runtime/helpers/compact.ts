@@ -156,9 +156,16 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
       .map((message) => [message.toolCallId!, cloneModelMessageContent(message.content)]),
   );
 
+  let clearedPrefix = false;
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index]!;
     if (isRuntimeAttachmentEntry(entry)) continue;
+    // 后续 provider usage 覆盖清理前的旧前缀，继续使用会误触发完整摘要。
+    // 仅失效运行时投影中的过期基线，保留清理前基线与持久化原始计费用量。
+    if (clearedPrefix && entry.message.role === "assistant" && entry.tokens) {
+      entries[index] = { ...entry, tokens: invalidateRuntimeTokenUsage(entry.tokens) };
+      continue;
+    }
     if (entry.message.role !== "tool" || !entry.message.toolCallId) continue;
     const clearedContent = clearedContentByToolCallId.get(entry.message.toolCallId);
     if (!clearedContent) continue;
@@ -171,6 +178,7 @@ export function maybeLocalMicrocompactRuntimeEntries(input: {
         content: clearedContent,
       },
     };
+    clearedPrefix = true;
   }
 
   return {

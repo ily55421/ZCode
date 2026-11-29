@@ -56,6 +56,10 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
 
 沿原 model attempt → adapter 真实 IO → SQLite 写入与协议本机 write callback / CommandInbox admission 记录受控 `io.*` 与 `tool.pipeline.command.admission` 摘要。单调耗时与真实墙钟边界分开记录，高频只保留固定计数与有界聚合；trace 沿既有上下文，缺失留空。不得改变工具 schema、结果、执行/搜索/重试/背压、锁序、owner/lease 或 desktop continuous / mobile replayable 投递语义。详细字段口径及本轮覆盖边界见 [Logging](../logging.md#adapter--入口首轮交付边界)。
 
+## 真实流量基准后的精度与固定任务回归（2026-11-29）
+
+本轮执行链保持 executor → 原 performance 事件 → V4 normalizer → 严格 schema → 遥测发射；先统一高精度计时与协议精度合同，再验证终态不丢失。工具输入/输出 schema、权限、Hook、保序、取消、结果预算、持久化以及 desktop continuous / mobile replayable 的 owner 与投递边界不变。模型请求优化仅复用现有上下文与压缩所有者，不把有副作用调用改成并行；受控固定任务、压缩成本对照及回归边界见 [优化方案 8.3](efficiency-optimization-plan.md#83-真实流量基准后的三项收敛2026-11-29)。本地清理仅在 runtime 投影中使首个已清理结果之后、覆盖旧内容的 assistant usage 失效，沿用现有 token 失效函数；保留清理前有效基线和持久化原始计费用量，避免清理后仍因旧窗口量触发多余摘要。状态：源码修复和固定任务对照已完成，本次 15 项新增/变更回归通过；扩展回归非全绿，已确认核心 14 项失败在 HEAD 生产源码下同断言复现。完整结果与环境阻塞见 [本轮验证报告](../../../../../../docs/reports/tool-call-optimization-2026-11-29.md)。
+
 ## 首批统计质量与跨阶段关联（2026-11-29）
 
 链路：provider 实际 attempt → core step/logical call → 流中或流后工具 → 既有 executor 终态 → runtime 结算 → 下一轮准备。沿既有事件与日志携带真实关联 ID；不改工具 schema、权限、并发上限、调度分组、模型可见结果或 V4/UI 行为。回合错误汇总覆盖持久化终态、按 toolCallId 去重；结果不伪造首输出或覆盖审批；结算与准备耗时单独测量，不重定义旧 duration。构建身份通过既有构建/启动边界提供，缺失事实留空。规格与失败/取消/重放验收见 [Usage Observability](../usage-observability.md#first-batch-data-quality-and-correlation-2026-11-29)。

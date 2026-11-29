@@ -1,0 +1,465 @@
+{
+  "checks": [
+    {
+      "label": "root-typecheck",
+      "command": "pnpm typecheck",
+      "startedAt": "2026-11-29T09:46:37.623366+00:00",
+      "endedAt": "2026-11-29T09:47:00.763909+00:00",
+      "durationMs": 23140.961,
+      "exitCode": 0
+    },
+    {
+      "label": "root-lint",
+      "command": "pnpm lint",
+      "startedAt": "2026-11-29T09:47:00.764916+00:00",
+      "endedAt": "2026-11-29T09:47:02.855064+00:00",
+      "durationMs": 2089.781,
+      "exitCode": 0
+    },
+    {
+      "label": "architecture",
+      "command": "pnpm architecture:check --changed",
+      "startedAt": "2026-11-29T09:47:02.856069+00:00",
+      "endedAt": "2026-11-29T09:47:22.857509+00:00",
+      "durationMs": 20001.88,
+      "exitCode": 0
+    },
+    {
+      "label": "diff-check",
+      "command": "git diff --check",
+      "startedAt": "2026-11-29T09:47:22.859015+00:00",
+      "endedAt": "2026-11-29T09:47:22.945003+00:00",
+      "durationMs": 85.57,
+      "exitCode": 0
+    },
+    {
+      "label": "cli-lint",
+      "command": "pnpm --dir apps/zcode-cli lint",
+      "startedAt": "2026-11-29T09:47:22.945003+00:00",
+      "endedAt": "2026-11-29T09:47:32.956645+00:00",
+      "durationMs": 10011.197,
+      "exitCode": 0
+    },
+    {
+      "label": "cli-typecheck",
+      "command": "pnpm --dir apps/zcode-cli typecheck",
+      "startedAt": "2026-11-29T09:47:32.957723+00:00",
+      "endedAt": "2026-11-29T09:47:33.473059+00:00",
+      "durationMs": 515.232,
+      "exitCode": 1
+    },
+    {
+      "label": "contracts-build",
+      "command": "pnpm --filter @zcode/contracts build",
+      "startedAt": "2026-11-29T09:48:21.682271+00:00",
+      "endedAt": "2026-11-29T09:48:29.960784+00:00",
+      "durationMs": 8278.133,
+      "exitCode": 0
+    },
+    {
+      "label": "contracts-typecheck",
+      "command": "pnpm --filter @zcode/contracts typecheck",
+      "startedAt": "2026-11-29T09:48:29.961784+00:00",
+      "endedAt": "2026-11-29T09:48:44.206772+00:00",
+      "durationMs": 14245.164,
+      "exitCode": 0
+    },
+    {
+      "label": "core-typecheck",
+      "command": "pnpm --filter @zcode/core typecheck",
+      "startedAt": "2026-11-29T09:48:44.207841+00:00",
+      "endedAt": "2026-11-29T09:49:04.528006+00:00",
+      "durationMs": 20320.767,
+      "exitCode": 0
+    },
+    {
+      "label": "bootstrap-typecheck",
+      "command": "pnpm --filter @zcode/bootstrap typecheck",
+      "startedAt": "2026-11-29T09:49:04.529007+00:00",
+      "endedAt": "2026-11-29T09:49:56.497436+00:00",
+      "durationMs": 51967.447,
+      "exitCode": 0
+    },
+    {
+      "label": "cli-format",
+      "command": "pnpm --dir apps/zcode-cli format:check",
+      "startedAt": "2026-11-29T09:49:56.497942+00:00",
+      "endedAt": "2026-11-29T09:50:13.960549+00:00",
+      "durationMs": 17462.129,
+      "exitCode": 2
+    },
+    {
+      "label": "core-regressions",
+      "command": "pnpm --filter @zcode/core exec vitest run tests/tool-agent-telemetry.test.ts tests/tool-executor-error.test.ts tests/tool-executor-trace.test.ts tests/microcompact.test.ts tests/runtime-compact.test.ts tests/compact-policy.test.ts tests/compact-summary-model-request.test.ts tests/runtime-compact-telemetry.test.ts tests/runtime-output-token-continuation-compact.test.ts tests/deferred-call-history.test.ts tests/session-history-rewind.test.ts tests/scheduler.test.ts tests/runtime-background-bash-output.test.ts tests/background-task-control.test.ts tests/background-notifications.test.ts tests/workflow-terminal-notification.test.ts tests/runtime-task-notification-usage.test.ts tests/context-builder.test.ts tests/runtime-context-announcements.test.ts tests/result-content-projection.test.ts tests/tool-search-result-budget.test.ts --reporter=json --outputFile=C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/core-regressions.json",
+      "startedAt": "2026-11-29T09:52:03.789535+00:00",
+      "endedAt": "2026-11-29T09:52:30.431487+00:00",
+      "durationMs": 26641.886,
+      "exitCode": 1,
+      "tests": {
+        "numTotalTestSuites": 59,
+        "numPassedTestSuites": 52,
+        "numFailedTestSuites": 7,
+        "numTotalTests": 595,
+        "numPassedTests": 581,
+        "numFailedTests": 14,
+        "numPendingTests": 0,
+        "success": false
+      },
+      "testFiles": [
+        "background-notifications.test.ts",
+        "background-task-control.test.ts",
+        "compact-policy.test.ts",
+        "compact-summary-model-request.test.ts",
+        "context-builder.test.ts",
+        "deferred-call-history.test.ts",
+        "microcompact.test.ts",
+        "result-content-projection.test.ts",
+        "runtime-background-bash-output.test.ts",
+        "runtime-compact-telemetry.test.ts",
+        "runtime-compact.test.ts",
+        "runtime-context-announcements.test.ts",
+        "runtime-output-token-continuation-compact.test.ts",
+        "runtime-task-notification-usage.test.ts",
+        "scheduler.test.ts",
+        "session-history-rewind.test.ts",
+        "tool-agent-telemetry.test.ts",
+        "tool-executor-error.test.ts",
+        "tool-executor-trace.test.ts",
+        "tool-search-result-budget.test.ts",
+        "workflow-terminal-notification.test.ts"
+      ]
+    },
+    {
+      "label": "bootstrap-regressions",
+      "command": "pnpm --filter @zcode/bootstrap exec vitest run tests/v4-gateway.test.ts tests/v4-cold-resume.test.ts tests/v4-physical-delivery.test.ts tests/v4-background-bash-output.test.ts --reporter=json --outputFile=C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json",
+      "startedAt": "2026-11-29T09:52:30.440101+00:00",
+      "endedAt": "2026-11-29T09:54:07.217653+00:00",
+      "durationMs": 96777.972,
+      "exitCode": 1,
+      "tests": {
+        "numTotalTestSuites": 21,
+        "numPassedTestSuites": 17,
+        "numFailedTestSuites": 4,
+        "numTotalTests": 243,
+        "numPassedTests": 236,
+        "numFailedTests": 7,
+        "numPendingTests": 0,
+        "success": false
+      },
+      "testFiles": [
+        "v4-background-bash-output.test.ts",
+        "v4-cold-resume.test.ts",
+        "v4-gateway.test.ts",
+        "v4-physical-delivery.test.ts"
+      ]
+    },
+    {
+      "label": "mcp-regressions",
+      "command": "pnpm --filter @zcode/adapters exec vitest run tests/mcp-remote-recovery.test.ts tests/mcp-connection-pool.test.ts --reporter=json --outputFile=C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/mcp-regressions.json",
+      "startedAt": "2026-11-29T09:54:07.223651+00:00",
+      "endedAt": "2026-11-29T09:54:15.026089+00:00",
+      "durationMs": 7802.406,
+      "exitCode": 0,
+      "tests": {
+        "numTotalTestSuites": 6,
+        "numPassedTestSuites": 6,
+        "numFailedTestSuites": 0,
+        "numTotalTests": 37,
+        "numPassedTests": 37,
+        "numFailedTests": 0,
+        "numPendingTests": 0,
+        "success": true
+      },
+      "testFiles": [
+        "mcp-connection-pool.test.ts",
+        "mcp-remote-recovery.test.ts"
+      ]
+    },
+    {
+      "label": "contracts-regressions",
+      "command": "pnpm --filter @zcode/contracts exec vitest run tests/tool-execution-telemetry.test.ts --reporter=json --outputFile=C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/contracts-regressions.json",
+      "startedAt": "2026-11-29T09:54:15.029087+00:00",
+      "endedAt": "2026-11-29T09:54:16.246405+00:00",
+      "durationMs": 1217.794,
+      "exitCode": 0,
+      "tests": {
+        "numTotalTestSuites": 2,
+        "numPassedTestSuites": 2,
+        "numFailedTestSuites": 0,
+        "numTotalTests": 4,
+        "numPassedTests": 4,
+        "numFailedTests": 0,
+        "numPendingTests": 0,
+        "success": true
+      },
+      "testFiles": [
+        "tool-execution-telemetry.test.ts"
+      ]
+    },
+    {
+      "label": "cli-format-final",
+      "command": "pnpm --dir apps/zcode-cli format:check",
+      "startedAt": "2026-11-29T10:02:26.395843+00:00",
+      "endedAt": "2026-11-29T10:02:28.294828+00:00",
+      "durationMs": 1898.776,
+      "exitCode": 2
+    },
+    {
+      "label": "cli-lint-final",
+      "command": "pnpm --dir apps/zcode-cli lint",
+      "startedAt": "2026-11-29T10:02:28.296472+00:00",
+      "endedAt": "2026-11-29T10:02:35.555465+00:00",
+      "durationMs": 7258.885,
+      "exitCode": 0
+    },
+    {
+      "label": "diff-check-final",
+      "command": "git diff --check",
+      "startedAt": "2026-11-29T10:02:35.555465+00:00",
+      "endedAt": "2026-11-29T10:02:35.626475+00:00",
+      "durationMs": 70.721,
+      "exitCode": 0
+    },
+    {
+      "label": "core-build-final",
+      "command": "pnpm --filter @zcode/core build",
+      "startedAt": "2026-11-29T10:04:26.805477+00:00",
+      "endedAt": "2026-11-29T10:04:55.504097+00:00",
+      "durationMs": 28698.769,
+      "exitCode": 0
+    },
+    {
+      "label": "bootstrap-fresh-build-regressions",
+      "command": "pnpm --filter @zcode/bootstrap exec vitest run tests/v4-gateway.test.ts tests/v4-cold-resume.test.ts tests/v4-physical-delivery.test.ts tests/v4-background-bash-output.test.ts --reporter=json --outputFile=C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-fresh-build-regressions.json",
+      "startedAt": "2026-11-29T10:04:55.507099+00:00",
+      "endedAt": "2026-11-29T10:07:26.361344+00:00",
+      "durationMs": 150854.476,
+      "exitCode": 1,
+      "tests": {
+        "numTotalTests": 243,
+        "numPassedTests": 231,
+        "numFailedTests": 12,
+        "numPendingTests": 0,
+        "success": false
+      },
+      "failures": [
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） desktop-continuous fork 回滚后的独立会话可通过真实协议冷订阅",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） web-remote-replayable fork 回滚后的独立会话可通过真实协议冷订阅",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） cold rename/delete persist before acknowledgement and duplicate delete does not resume again",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: desktop-continuous 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: web-remote-replayable 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: 无对应 Registry 模型仍可冷读内容，容量未知而非 20 万",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：优先从 Agent durable selection 恢复 task-local thought",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：旧 fork 消息缺档位时不借用相邻消息的档位",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） desktop-continuous 冷恢复后同步追加消息模式不刷新活动时间",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） web-remote-replayable 冷恢复后同步追加消息模式不刷新活动时间",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-cold-resume.test.ts",
+          "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：旧 transcript 无档位时留空，不读取 task-index 提示",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        },
+        {
+          "file": "v4-gateway.test.ts",
+          "fullName": "projection 16MiB fault 与恢复 oversize model event 原子拒绝并只终止一次，TurnError 与 cold hydrate 均保持可传输",
+          "status": "failed",
+          "firstFailure": "Error: STACK_TRACE_ERROR"
+        }
+      ]
+    },
+    {
+      "label": "scoped-format-final",
+      "command": "pnpm --dir apps/zcode-cli exec oxfmt --check packages/core/src/tool/executor/call-runner.ts packages/core/src/runtime/helpers/compact.ts packages/core/tests/tool-agent-telemetry.test.ts packages/core/tests/microcompact.test.ts packages/core/tests/runtime-compact.test.ts packages/core/tests/runtime-efficiency-benchmark.test.ts packages/bootstrap/tests/v4-gateway.test.ts",
+      "startedAt": "2026-11-29T10:03:13.671252+00:00",
+      "endedAt": "2026-11-29T10:03:15.015064+00:00",
+      "durationMs": 1343.53,
+      "exitCode": 0,
+      "files": [
+        "packages/core/src/tool/executor/call-runner.ts",
+        "packages/core/src/runtime/helpers/compact.ts",
+        "packages/core/tests/tool-agent-telemetry.test.ts",
+        "packages/core/tests/microcompact.test.ts",
+        "packages/core/tests/runtime-compact.test.ts",
+        "packages/core/tests/runtime-efficiency-benchmark.test.ts",
+        "packages/bootstrap/tests/v4-gateway.test.ts"
+      ],
+      "output": "Checking formatting...\n\nAll matched files use the correct format.\nFinished in 450ms on 7 files using 32 threads.\n"
+    }
+  ],
+  "builtCoreArtifacts": [
+    {
+      "source": "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+      "sourceSha256": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+      "artifact": "apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js",
+      "artifactSha256": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b"
+    },
+    {
+      "source": "apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+      "sourceSha256": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+      "artifact": "apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js",
+      "artifactSha256": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927"
+    }
+  ],
+  "focusedRegressions": {
+    "total": 15,
+    "passed": 15,
+    "cases": [
+      {
+        "file": "microcompact.test.ts",
+        "fullName": "local microcompact keeps runtime attachment metadata while clearing old tool results",
+        "status": "passed"
+      },
+      {
+        "file": "microcompact.test.ts",
+        "fullName": "local microcompact 清理旧结果后仅失效覆盖旧前缀的多个 usage，前置基线存在：false",
+        "status": "passed"
+      },
+      {
+        "file": "microcompact.test.ts",
+        "fullName": "local microcompact 清理旧结果后仅失效覆盖旧前缀的多个 usage，前置基线存在：true",
+        "status": "passed"
+      },
+      {
+        "file": "runtime-compact.test.ts",
+        "fullName": "AgentRuntime manual compact microcompacts before follow-up with current usage: false, remaining pressure: false",
+        "status": "passed"
+      },
+      {
+        "file": "runtime-compact.test.ts",
+        "fullName": "AgentRuntime manual compact microcompacts before follow-up with current usage: true, remaining pressure: false",
+        "status": "passed"
+      },
+      {
+        "file": "runtime-compact.test.ts",
+        "fullName": "AgentRuntime manual compact microcompacts before follow-up with current usage: true, remaining pressure: true",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 高精度单调时钟的 completed 终态遵守整数毫秒合同",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 高精度单调时钟的 failed 终态遵守整数毫秒合同",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 高精度单调时钟的 cancelled 终态遵守整数毫秒合同",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 不把非法单调时钟测量 -0.125 静默改写为零",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 不把非法单调时钟测量 NaN 静默改写为零",
+        "status": "passed"
+      },
+      {
+        "file": "tool-agent-telemetry.test.ts",
+        "fullName": "ToolExecutor Agent telemetry 不把非法单调时钟测量 Infinity 静默改写为零",
+        "status": "passed"
+      },
+      {
+        "file": "v4-gateway.test.ts",
+        "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 completed 终态 fact",
+        "status": "passed"
+      },
+      {
+        "file": "v4-gateway.test.ts",
+        "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 failed 终态 fact",
+        "status": "passed"
+      },
+      {
+        "file": "v4-gateway.test.ts",
+        "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 cancelled 终态 fact",
+        "status": "passed"
+      }
+    ],
+    "scope": "Subset of the original broad 879 tests; not additional tests."
+  },
+  "baselineEvidence": {
+    "file": "tool-call-optimization-2026-11-29.baseline.json",
+    "sha256": "10ff62be5fed5c6c14207f5c1e7dc5f2407efde10f8f184745260e400c630bd1",
+    "coreHeadFailuresReproduced": 14,
+    "bootstrapHeadAndOldDistPassed": 6,
+    "bootstrapHeadAndOldDistFailed": 1
+  },
+  "freshGatewayFocusedCases": [
+    {
+      "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 completed 终态 fact",
+      "status": "passed"
+    },
+    {
+      "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 failed 终态 fact",
+      "status": "passed"
+    },
+    {
+      "fullName": "订阅与帧调度 整数协议 performance 经 V4 normalizer 实际发射 cancelled 终态 fact",
+      "status": "passed"
+    }
+  ],
+  "interpretation": [
+    "核心原 14 项失败（后台任务 3、context fixture 3、compact 恢复 8）在临时 Vite 配置下，将本次两份生产模块替换为 HEAD 内容后逐项复现：失败首行和断言位置 14/14 相同。当前测试与其余工作区保持原样；这不是整棵干净 HEAD 的全量验证。",
+    "协议原 7 项失败的隔离配对中，6 项 cold-resume 两边均通过、原失败未复现，原始错误另含 Windows EBUSY 文件锁；oversize model event 两边均报 STACK_TRACE_ERROR。未修改默认超时或断言，不能把小范围通过覆盖原批量失败，也不据此断定未复现项的根因。",
+    "发现协议公开入口当时加载陈旧 core dist：两份产物与 HEAD 转译字节相同，与当前源码不同。该轮关闭替换仅代表旧 dist；随后已执行 pnpm --filter @zcode/core build 成功，并记录新产物哈希，补做当前构建协议回归。",
+    "当前 core 构建后的协议补充回归：231/243 通过、12 失败（exit 1）；新增三项 gateway 终态 fact 用例仍 3/3 通过。具体失败逐项保存在 verification JSON，原 879 项统计不改写。",
+    "补充批量中新出现的 5 项 cold-resume 失败已另作 HEAD / 当前 fresh dist 精确配对，两侧均 5/5 通过、原失败未复现。原 5 项错误均含 EBUSY，但不能据此确定它是首因还是失败后的清理错误；环境 / 批量差异仍未归因，不将这次小范围通过写成整组修复完成。",
+    "根 pnpm typecheck、pnpm lint、架构检查均 exit 0；根 lint 有 535 warnings。CLI lint 最终 exit 0。CLI aggregate typecheck exit 1，实际阻断为 turbo 命令不可用；contracts build 与 contracts/core/bootstrap 直接 typecheck 均 exit 0，替代检查不等于 aggregate 通过。",
+    "CLI 全目录 format:check 最终 exit 2：未改动 dynamic-workflow/tests/graphs/async-promise-for-await-of.ts:7、control-flow-for-await.ts:5 的 for-await 夹具解析失败。本次七份 TypeScript 变更文件单独 oxfmt --check 全部通过；git diff --check 通过。"
+  ]
+}

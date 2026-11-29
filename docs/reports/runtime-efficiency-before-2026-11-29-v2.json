@@ -1,0 +1,4095 @@
+{
+  "schemaVersion": 1,
+  "label": "before-2026-11-29-v2-final",
+  "startedAt": "2026-11-29T09:43:13.262Z",
+  "endedAt": "2026-11-29T09:43:14.224Z",
+  "totalMonotonicElapsedMs": 960.0697,
+  "provenance": {
+    "runtime": "real AgentRuntime; in-process scripted ModelFactory, no network",
+    "modelId": "test/efficiency-benchmark-fixed-v1",
+    "contextWindow": 10000,
+    "maxOutputTokens": 512,
+    "cacheReadTokens": 64,
+    "cacheWriteTokens": 16,
+    "toolConcurrency": 3,
+    "warmupSamplesPerScenario": 1,
+    "formalSamplesPerScenario": 8,
+    "formalTaskCount": 32,
+    "seed": 20261129,
+    "taskSchedule": "seeded scenario/sample shuffle; identical task definition per repeated sample",
+    "providerTiming": "scripted in-process response; no real network or provider latency measured",
+    "toolHandler": {
+      "delayMs": 2,
+      "purpose": "intentional fixed delay for concurrency scheduling only; not real I/O"
+    },
+    "harnessSha256": "5bec4e41bc1f91d5ea2a7a6bab00ab88a953eee34a62ad5f7de8462198e98d27",
+    "taskContractSha256": "ce1c75fb623ee794e43eba135482ee7fb53655dbe017ff09274aee4e217358ac",
+    "taskContract": {
+      "cacheReadTokens": 64,
+      "cacheWriteTokens": 16,
+      "contextWindow": 10000,
+      "maxOutputTokens": 512,
+      "modelId": "test/efficiency-benchmark-fixed-v1",
+      "scenarios": [
+        "safe-parallel",
+        "ordered",
+        "short-context",
+        "microcompact-provider-usage"
+      ],
+      "seed": 20261129,
+      "toolConcurrency": 3,
+      "toolHandlerDelayMs": 2
+    },
+    "sourceBundleSha256": "306e05f9d4a6d29b118bbde70033216ee60693f6de78515e4f5e196bc06531c0",
+    "measuredSources": {
+      "apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": {
+        "sha256": "89281a4787b2c28b64043ab0b95d272683e9c7a98c3e2855bd6d775f9feb1c4a",
+        "bytes": 6827
+      },
+      "apps/zcode-cli/packages/core/src/runtime/methods/compact.ts": {
+        "sha256": "b1aa8f38c362925228aab69d529f4cff84d53f7bb5487a22f9162474e58ca9ea",
+        "bytes": 18259
+      },
+      "apps/zcode-cli/packages/core/src/runtime/methods/microcompact.ts": {
+        "sha256": "4d789ecd70a69a6cb62ffcb4498d78073bec7db4c366bb1d335ec0062b394d0a",
+        "bytes": 3676
+      },
+      "apps/zcode-cli/packages/core/src/runtime/methods/turn.ts": {
+        "sha256": "f4c773a62b360c7139928c3de1c9c0de19d999bf39963085af33251511854ab0",
+        "bytes": 54797
+      },
+      "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": {
+        "sha256": "960b4abb51d645c5a086fcfe55c547091f4f157d79887ad46a59c33d24d27020",
+        "bytes": 51626
+      }
+    }
+  },
+  "percentiles": {
+    "safe-parallel": {
+      "p50Ms": 18.722100000000864,
+      "p95Ms": 27.050900000000183
+    },
+    "ordered": {
+      "p50Ms": 35.60539999999855,
+      "p95Ms": 44.768599999999424
+    },
+    "short-context": {
+      "p50Ms": 5.16530000000057,
+      "p95Ms": 6.146600000000035
+    },
+    "microcompact-provider-usage": {
+      "p50Ms": 32.619699999999284,
+      "p95Ms": 41.82790000000023
+    }
+  },
+  "successRate": 1,
+  "byScenario": {
+    "safe-parallel": {
+      "tasks": 8,
+      "successCount": 8,
+      "requestCounts": {
+        "main": 16,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 42504,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 11072,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 2264,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 2048,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 512,
+        "compact": 0
+      },
+      "toolCalls": 24,
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0
+    },
+    "ordered": {
+      "tasks": 8,
+      "successCount": 8,
+      "requestCounts": {
+        "main": 16,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 42120,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 11040,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 2072,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 2048,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 512,
+        "compact": 0
+      },
+      "toolCalls": 24,
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0
+    },
+    "short-context": {
+      "tasks": 8,
+      "successCount": 8,
+      "requestCounts": {
+        "main": 8,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 18496,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 5376,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 408,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 1024,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "toolCalls": 0,
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0
+    },
+    "microcompact-provider-usage": {
+      "tasks": 8,
+      "successCount": 8,
+      "requestCounts": {
+        "main": 24,
+        "compact": 8
+      },
+      "requestInputBytes": {
+        "main": 294000,
+        "compact": 75016
+      },
+      "requestInputTokensEstimated": {
+        "main": 93456,
+        "compact": 22752
+      },
+      "requestOutputBytes": {
+        "main": 3584,
+        "compact": 600
+      },
+      "providerInputTokens": {
+        "main": 79648,
+        "compact": 2560
+      },
+      "providerOutputTokens": {
+        "main": 1088,
+        "compact": 192
+      },
+      "toolCalls": 32,
+      "microcompactBoundaries": 8,
+      "autoCompactBoundaries": 8
+    }
+  },
+  "warmups": [
+    {
+      "scenario": "safe-parallel",
+      "sample": 0,
+      "phase": "warmup",
+      "elapsedMs": 82.59250000000065,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 0,
+      "phase": "warmup",
+      "elapsedMs": 47.892900000000736,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 0,
+      "phase": "warmup",
+      "elapsedMs": 5.607200000000375,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 0,
+      "phase": "warmup",
+      "elapsedMs": 51.564800000000105,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    }
+  ],
+  "formal": [
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 2,
+      "phase": "formal",
+      "elapsedMs": 41.82790000000023,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 2,
+      "phase": "formal",
+      "elapsedMs": 29.045799999999872,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 2,
+      "phase": "formal",
+      "elapsedMs": 6.146600000000035,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 6,
+      "phase": "formal",
+      "elapsedMs": 5.68920000000071,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 5,
+      "phase": "formal",
+      "elapsedMs": 34.08519999999953,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 6,
+      "phase": "formal",
+      "elapsedMs": 42.076200000001336,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 4,
+      "phase": "formal",
+      "elapsedMs": 20.887800000000425,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 8,
+      "phase": "formal",
+      "elapsedMs": 44.768599999999424,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 8,
+      "phase": "formal",
+      "elapsedMs": 3.7396000000007916,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 6,
+      "phase": "formal",
+      "elapsedMs": 31.845399999998335,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 8,
+      "phase": "formal",
+      "elapsedMs": 25.35360000000037,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 7,
+      "phase": "formal",
+      "elapsedMs": 21.884900000000926,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 7,
+      "phase": "formal",
+      "elapsedMs": 27.050900000000183,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 3,
+      "phase": "formal",
+      "elapsedMs": 35.60539999999855,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 1,
+      "phase": "formal",
+      "elapsedMs": 37.03909999999996,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 4,
+      "phase": "formal",
+      "elapsedMs": 39.99669999999969,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 3,
+      "phase": "formal",
+      "elapsedMs": 5.421800000000076,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 3,
+      "phase": "formal",
+      "elapsedMs": 28.340899999999237,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "ordered",
+      "sample": 4,
+      "phase": "formal",
+      "elapsedMs": 37.43529999999919,
+      "success": true,
+      "finalOutputSha256": "b289426fa63ee07b305cb1622ffe0bad057f853d96873e6b145773e70b8f13e2",
+      "finalOutputBytes": 19,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 1,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-ordered-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-ordered-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-ordered-1",
+        "fixed-ordered-2",
+        "fixed-ordered-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5265,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1380,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 259,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2306,
+          "inputTokensEstimated": 670,
+          "outputBytes": 214,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 2959,
+          "inputTokensEstimated": 710,
+          "outputBytes": 45,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-ordered-1",
+            "fixed-ordered-2",
+            "fixed-ordered-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 1,
+      "phase": "formal",
+      "elapsedMs": 37.177999999999884,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 6,
+      "phase": "formal",
+      "elapsedMs": 17.89680000000044,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 5,
+      "phase": "formal",
+      "elapsedMs": 32.619699999999284,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 2,
+      "phase": "formal",
+      "elapsedMs": 15.701399999999921,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 8,
+      "phase": "formal",
+      "elapsedMs": 34.36160000000018,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 1,
+      "phase": "formal",
+      "elapsedMs": 3.785299999999552,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 7,
+      "phase": "formal",
+      "elapsedMs": 5.16530000000057,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "microcompact-provider-usage",
+      "sample": 7,
+      "phase": "formal",
+      "elapsedMs": 24.124799999999595,
+      "success": true,
+      "finalOutputSha256": "dcd3130be64c287970cb704d6b192e587aa338d611f00e40c67e543f2f2a0895",
+      "finalOutputBytes": 39,
+      "toolCalls": 4,
+      "toolMaxConcurrency": 2,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-micro-old-1",
+          "contentSha256": "559038cf9cc71d327c68ca4a91316373b3398e7bd9e0b95052cea6be70856442",
+          "originalBytes": 12920,
+          "returnedBytes": 12920,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-old-2",
+          "contentSha256": "8e132e34e2413823bdb4ddc2bb3005af83efd89dfddd3721d0a8a0a85e4e0fb7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-3",
+          "contentSha256": "371037a055d33e4fb1855e3d2a5fab767bc044bef24920d71e4c3212cf577405",
+          "originalBytes": 15200,
+          "returnedBytes": 15200,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-micro-new-4",
+          "contentSha256": "28863a2581716853a67acc62811dec6b2f814e052356f4b2209a3fe8536113f7",
+          "originalBytes": 20,
+          "returnedBytes": 20,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-micro-new-3",
+        "fixed-micro-new-4"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 3,
+        "compact": 1
+      },
+      "requestInputBytes": {
+        "main": 36750,
+        "compact": 9377
+      },
+      "requestInputTokensEstimated": {
+        "main": 11682,
+        "compact": 2844
+      },
+      "requestOutputBytes": {
+        "main": 448,
+        "compact": 75
+      },
+      "providerInputTokens": {
+        "main": 9956,
+        "compact": 320
+      },
+      "providerOutputTokens": {
+        "main": 136,
+        "compact": 24
+      },
+      "cacheReadTokens": {
+        "main": 192,
+        "compact": 64
+      },
+      "cacheWriteTokens": {
+        "main": 48,
+        "compact": 16
+      },
+      "microcompactBoundaries": 1,
+      "autoCompactBoundaries": 1,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2326,
+          "inputTokensEstimated": 676,
+          "outputBytes": 191,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 15744,
+          "inputTokensEstimated": 5015,
+          "outputBytes": 192,
+          "providerInputTokens": 9700,
+          "providerOutputTokens": 72,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "compact",
+          "inputBytes": 9377,
+          "inputTokensEstimated": 2844,
+          "outputBytes": 75,
+          "providerInputTokens": 320,
+          "providerOutputTokens": 24,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-old-1",
+            "fixed-micro-old-2"
+          ]
+        },
+        {
+          "kind": "main",
+          "inputBytes": 18680,
+          "inputTokensEstimated": 5991,
+          "outputBytes": 65,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-micro-new-3",
+            "fixed-micro-new-4"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 5,
+      "phase": "formal",
+      "elapsedMs": 26.37079999999878,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 1,
+      "phase": "formal",
+      "elapsedMs": 18.722100000000864,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "safe-parallel",
+      "sample": 3,
+      "phase": "formal",
+      "elapsedMs": 14.58560000000034,
+      "success": true,
+      "finalOutputSha256": "3488fe890ed78ffeb47327a453c1cf70fce7747987272bcee620e11586a90687",
+      "finalOutputBytes": 25,
+      "toolCalls": 3,
+      "toolMaxConcurrency": 3,
+      "toolInvocationOrder": [
+        1,
+        2,
+        3
+      ],
+      "toolResults": [
+        {
+          "toolCallId": "fixed-safe-parallel-1",
+          "contentSha256": "16b0b554019972279a80a6bf22d44a1a1c9a110609427f89ba3d57a48ecdc36b",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-2",
+          "contentSha256": "2206275cbf4d95c32d48c00aeef149e9259fb457022bfb61d0ccaf5e09655023",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        },
+        {
+          "toolCallId": "fixed-safe-parallel-3",
+          "contentSha256": "57e866667d4bb54415d7f4bf380a0c4106bd57506d389259cc1e389f60b2ad50",
+          "originalBytes": 19,
+          "returnedBytes": 19,
+          "truncated": false,
+          "success": true
+        }
+      ],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [
+        "fixed-safe-parallel-1",
+        "fixed-safe-parallel-2",
+        "fixed-safe-parallel-3"
+      ],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 2,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 5313,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 1384,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 283,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 256,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 232,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        },
+        {
+          "kind": "main",
+          "inputBytes": 3001,
+          "inputTokensEstimated": 712,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": [
+            "fixed-safe-parallel-1",
+            "fixed-safe-parallel-2",
+            "fixed-safe-parallel-3"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 4,
+      "phase": "formal",
+      "elapsedMs": 5.191899999999805,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    },
+    {
+      "scenario": "short-context",
+      "sample": 5,
+      "phase": "formal",
+      "elapsedMs": 3.893099999999322,
+      "success": true,
+      "finalOutputSha256": "de78a6bb0f51647240b8973ec441b1123f66c1665db9cf1115c25bb8fdf36b34",
+      "finalOutputBytes": 25,
+      "toolCalls": 0,
+      "toolMaxConcurrency": 0,
+      "toolInvocationOrder": [],
+      "toolResults": [],
+      "toolResultPairingValid": true,
+      "finalRequestToolCallIds": [],
+      "finalRequestRetainsLatestToolResult": true,
+      "requestCounts": {
+        "main": 1,
+        "compact": 0
+      },
+      "requestInputBytes": {
+        "main": 2312,
+        "compact": 0
+      },
+      "requestInputTokensEstimated": {
+        "main": 672,
+        "compact": 0
+      },
+      "requestOutputBytes": {
+        "main": 51,
+        "compact": 0
+      },
+      "providerInputTokens": {
+        "main": 128,
+        "compact": 0
+      },
+      "providerOutputTokens": {
+        "main": 32,
+        "compact": 0
+      },
+      "cacheReadTokens": {
+        "main": 64,
+        "compact": 0
+      },
+      "cacheWriteTokens": {
+        "main": 16,
+        "compact": 0
+      },
+      "microcompactBoundaries": 0,
+      "autoCompactBoundaries": 0,
+      "requests": [
+        {
+          "kind": "main",
+          "inputBytes": 2312,
+          "inputTokensEstimated": 672,
+          "outputBytes": 51,
+          "providerInputTokens": 128,
+          "providerOutputTokens": 32,
+          "cacheReadTokens": 64,
+          "cacheWriteTokens": 16,
+          "toolCallIds": []
+        }
+      ]
+    }
+  ]
+}

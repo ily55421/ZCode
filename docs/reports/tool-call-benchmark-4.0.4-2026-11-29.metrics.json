@@ -1,0 +1,2063 @@
+{
+  "reportVersion": 1,
+  "date": "2026-11-29",
+  "timezone": "UTC+08:00",
+  "benchmarkType": "observational_real_traffic_not_controlled_load_test",
+  "installedDesktopVersion": "4.0.4",
+  "runtimeVersion": "0.18.0",
+  "runtimeTelemetrySchemaVersion": 6,
+  "runtimeBuildCommitId": "9d2aaf1462fcf6e99f2412fe3d6117d1ccca0843",
+  "runtimeBundleSha256": "eb3597a9442fcd35d7525b22b544161681522fc2820e76c77c21b156053ce9f1",
+  "runtimeBundleBytes": 15874043,
+  "workspaceHead": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+  "sampleStartUtc": "2026-11-29T08:15:33.875Z",
+  "sampleCutoffExclusiveUtc": "2026-11-29T08:18:52.119Z",
+  "sourceSnapshot": {
+    "cutoffUtc": "2026-11-29T08:21:00.555151+00:00",
+    "cutoffMs": 1795940460555,
+    "sources": [
+      {
+        "pathAlias": "zcode-2026-11-28.jsonl",
+        "snapshotBytes": 72245468,
+        "sha256": "a890c851df355d9fa313ae334fb68f58a321ebf9e89c26a8dacea2128aac9f1f",
+        "mtime": "2026-11-28T15:59:59.123733+00:00"
+      },
+      {
+        "pathAlias": "zcode-2026-11-29.jsonl",
+        "snapshotBytes": 88596034,
+        "sha256": "1f959902a22ec319fd2c0e3f4e316360bbbe13da9a9cd023e8a6ed57f2b907a0",
+        "mtime": "2026-11-29T08:21:03.281564+00:00"
+      }
+    ],
+    "validRecords": 176950,
+    "invalidRecords": 0
+  },
+  "quantileMethod": "nearest_rank_ceil_p_times_n",
+  "sampleCounts": {
+    "matchingLogs": 2620,
+    "completedTurns": 1,
+    "completedModelRequests": 12,
+    "completedToolCalls": 15,
+    "modelRetries": 0,
+    "toolErrors": 0,
+    "telemetryNormalizeErrors": 15,
+    "hydrateMissingSessionErrors": 1,
+    "mcpServerConnectFailures": 2
+  },
+  "criticalPath": {
+    "turnDurationMs": 117460,
+    "networkUnionMs": 106142.0,
+    "toolUnionMs": 10443.0,
+    "networkToolOverlapMs": 670.0,
+    "toolExclusiveMs": 9773.0,
+    "residualMs": 1545.0,
+    "modelPercent": 90.36437936318747,
+    "toolExclusivePercent": 8.320279243997957,
+    "residualPercent": 1.3153413928145752,
+    "networkWindowCount": 12,
+    "toolWindowCount": 15,
+    "approximation": "network/tool intervals reconstructed from millisecond log timestamp minus durationMs; monotonic measurements used for phase quantiles"
+  },
+  "model": {
+    "networkDurationsMs": {
+      "n": 12,
+      "sum": 106142.0,
+      "mean": 8845.1667,
+      "p50": 7789.0,
+      "p90": 13601.0,
+      "p95": 13677.0,
+      "p99": 13677.0,
+      "max": 13677.0
+    },
+    "dbDurationsMs": {
+      "n": 12,
+      "sum": 106800.0,
+      "mean": 8900.0,
+      "p50": 7841.0,
+      "p90": 13655.0,
+      "p95": 13738.0,
+      "p99": 13738.0,
+      "max": 13738.0
+    },
+    "monotonicTimingMetricsMs": {
+      "requestToHeadersMs": {
+        "n": 12,
+        "sum": 54483.5591,
+        "mean": 4540.2966,
+        "p50": 3560.5544,
+        "p90": 7964.158,
+        "p95": 9255.7791,
+        "p99": 9255.7791,
+        "max": 9255.7791
+      },
+      "fetchToHeadersMs": {
+        "n": 12,
+        "sum": 53940.7407,
+        "mean": 4495.0617,
+        "p50": 3516.3811,
+        "p90": 7913.8257,
+        "p95": 9202.4536,
+        "p99": 9202.4536,
+        "max": 9202.4536
+      },
+      "headersToFirstContentMs": {
+        "n": 12,
+        "sum": 35299.8975,
+        "mean": 2941.6581,
+        "p50": 2386.8098,
+        "p90": 4570.1216,
+        "p95": 7096.4934,
+        "p99": 7096.4934,
+        "max": 7096.4934
+      },
+      "requestToFirstContentMs": {
+        "n": 12,
+        "sum": 89783.4565,
+        "mean": 7481.9547,
+        "p50": 7005.9338,
+        "p90": 12226.3352,
+        "p95": 12925.8096,
+        "p99": 12925.8096,
+        "max": 12925.8096
+      },
+      "requestDurationMs": {
+        "n": 12,
+        "sum": 106120.7058,
+        "mean": 8843.3922,
+        "p50": 7787.6416,
+        "p90": 13598.2661,
+        "p95": 13675.3867,
+        "p99": 13675.3867,
+        "max": 13675.3867
+      }
+    },
+    "dbTtftCoverage": {
+      "dbNullTtft": 3,
+      "dbModels": 12,
+      "logFirstContent": 12
+    },
+    "tokens": {
+      "input_tokens": 2200655,
+      "output_tokens": 1910,
+      "reasoning_tokens": 176,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 1884382,
+      "computed_total_tokens": 2202565
+    },
+    "meanInputTokens": 183387.91666666666,
+    "cacheReadToInputRatio": 0.8562823341232497
+  },
+  "toolsByNameMs": {
+    "Read": {
+      "n": 7,
+      "sum": 191.0,
+      "mean": 27.2857,
+      "p50": 22.0,
+      "p90": 54.0,
+      "p95": 54.0,
+      "p99": 54.0,
+      "max": 54.0
+    },
+    "Bash": {
+      "n": 7,
+      "sum": 9268.0,
+      "mean": 1324.0,
+      "p50": 1619.0,
+      "p90": 2324.0,
+      "p95": 2324.0,
+      "p99": 2324.0,
+      "max": 2324.0
+    },
+    "TaskOutput": {
+      "n": 1,
+      "sum": 1008.0,
+      "mean": 1008.0,
+      "p50": 1008.0,
+      "p90": 1008.0,
+      "p95": 1008.0,
+      "p99": 1008.0,
+      "max": 1008.0
+    }
+  },
+  "eventDurationsMs": {
+    "zcode_protocol.startup.completed": {
+      "n": 2,
+      "sum": 232.0,
+      "mean": 116.0,
+      "p50": 103.0,
+      "p90": 129.0,
+      "p95": 129.0,
+      "p99": 129.0,
+      "max": 129.0
+    },
+    "tool.pipeline.command.admission": {
+      "n": 4,
+      "sum": 35.8834,
+      "mean": 8.9708,
+      "p50": 2.5963,
+      "p90": 29.6941,
+      "p95": 29.6941,
+      "p99": 29.6941,
+      "max": 29.6941
+    },
+    "bootstrap.app.startup.config.completed": {
+      "n": 2,
+      "sum": 4.0,
+      "mean": 2.0,
+      "p50": 1.0,
+      "p90": 3.0,
+      "p95": 3.0,
+      "p99": 3.0,
+      "max": 3.0
+    },
+    "bootstrap.app.startup.plugins.completed": {
+      "n": 2,
+      "sum": 554.0,
+      "mean": 277.0,
+      "p50": 270.0,
+      "p90": 284.0,
+      "p95": 284.0,
+      "p99": 284.0,
+      "max": 284.0
+    },
+    "bootstrap.app.startup.runtime_config.completed": {
+      "n": 2,
+      "sum": 400.0,
+      "mean": 200.0,
+      "p50": 162.0,
+      "p90": 238.0,
+      "p95": 238.0,
+      "p99": 238.0,
+      "max": 238.0
+    },
+    "bootstrap.app.startup.storage.completed": {
+      "n": 2,
+      "sum": 1.0,
+      "mean": 0.5,
+      "p50": 0.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "bootstrap.app.startup.mcp.completed": {
+      "n": 2,
+      "sum": 1.0,
+      "mean": 0.5,
+      "p50": 0.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "bootstrap.app.startup.runtime.completed": {
+      "n": 2,
+      "sum": 15.0,
+      "mean": 7.5,
+      "p50": 6.0,
+      "p90": 9.0,
+      "p95": 9.0,
+      "p99": 9.0,
+      "max": 9.0
+    },
+    "bootstrap.app.startup.completed": {
+      "n": 2,
+      "sum": 974.0,
+      "mean": 487.0,
+      "p50": 458.0,
+      "p90": 516.0,
+      "p95": 516.0,
+      "p99": 516.0,
+      "max": 516.0
+    },
+    "zcode_protocol.session_create.completed": {
+      "n": 1,
+      "sum": 475.0,
+      "mean": 475.0,
+      "p50": 475.0,
+      "p90": 475.0,
+      "p95": 475.0,
+      "p99": 475.0,
+      "max": 475.0
+    },
+    "runtime.event.sink.summary": {
+      "n": 148,
+      "sum": 477.5509,
+      "mean": 3.2267,
+      "p50": 1.3744,
+      "p90": 7.1013,
+      "p95": 11.509,
+      "p99": 27.0924,
+      "max": 35.9958
+    },
+    "zcode_protocol.v4.gateway_error": {
+      "n": 1,
+      "sum": 9.0,
+      "mean": 9.0,
+      "p50": 9.0,
+      "p90": 9.0,
+      "p95": 9.0,
+      "p99": 9.0,
+      "max": 9.0
+    },
+    "mcp.server.closed": {
+      "n": 3,
+      "sum": 1434.0,
+      "mean": 478.0,
+      "p50": 0.0,
+      "p90": 1434.0,
+      "p95": 1434.0,
+      "p99": 1434.0,
+      "max": 1434.0
+    },
+    "mcp.server.failed": {
+      "n": 2,
+      "sum": 683.0,
+      "mean": 341.5,
+      "p50": 261.0,
+      "p90": 422.0,
+      "p95": 422.0,
+      "p99": 422.0,
+      "max": 422.0
+    },
+    "io.protocol.write.summary": {
+      "n": 46,
+      "sum": 46338.9477,
+      "mean": 1007.3684,
+      "p50": 1003.9352,
+      "p90": 1012.794,
+      "p95": 1017.6223,
+      "p99": 1072.7248,
+      "max": 1072.7248
+    },
+    "io.fs.read_text": {
+      "n": 3,
+      "sum": 32.5575,
+      "mean": 10.8525,
+      "p50": 1.2289,
+      "p90": 30.1654,
+      "p95": 30.1654,
+      "p99": 30.1654,
+      "max": 30.1654
+    },
+    "mcp.server.connected": {
+      "n": 7,
+      "sum": 27358.0,
+      "mean": 3908.2857,
+      "p50": 4087.0,
+      "p90": 4231.0,
+      "p95": 4231.0,
+      "p99": 4231.0,
+      "max": 4231.0
+    },
+    "mcp.startup.completed": {
+      "n": 2,
+      "sum": 7064.0,
+      "mean": 3532.0,
+      "p50": 2821.0,
+      "p90": 4243.0,
+      "p95": 4243.0,
+      "p99": 4243.0,
+      "max": 4243.0
+    },
+    "mcp.adapter.closed": {
+      "n": 2,
+      "sum": 1447.0,
+      "mean": 723.5,
+      "p50": 13.0,
+      "p90": 1434.0,
+      "p95": 1434.0,
+      "p99": 1434.0,
+      "max": 1434.0
+    },
+    "session.event.persistence.completed": {
+      "n": 27,
+      "sum": 67.0,
+      "mean": 2.4815,
+      "p50": 2.0,
+      "p90": 5.0,
+      "p95": 5.0,
+      "p99": 7.0,
+      "max": 7.0
+    },
+    "zcode_protocol.session.resume_completed": {
+      "n": 1,
+      "sum": 713.0,
+      "mean": 713.0,
+      "p50": 713.0,
+      "p90": 713.0,
+      "p95": 713.0,
+      "p99": 713.0,
+      "max": 713.0
+    },
+    "turn.phase.completed": {
+      "n": 7,
+      "sum": 117384.0,
+      "mean": 16769.1429,
+      "p50": 1.0,
+      "p90": 117377.0,
+      "p95": 117377.0,
+      "p99": 117377.0,
+      "max": 117377.0
+    },
+    "runtime.pipeline.stage.finished": {
+      "n": 286,
+      "sum": 3849.2567,
+      "mean": 13.4589,
+      "p50": 0.6663,
+      "p90": 5.0317,
+      "p95": 6.9045,
+      "p99": 444.4366,
+      "max": 1206.9364
+    },
+    "io.sqlite.write": {
+      "n": 184,
+      "sum": 448.7733,
+      "mean": 2.439,
+      "p50": 1.8733,
+      "p90": 2.9291,
+      "p95": 3.2776,
+      "p99": 36.8934,
+      "max": 38.0222
+    },
+    "io.model.admission": {
+      "n": 13,
+      "sum": 1.8633,
+      "mean": 0.1433,
+      "p50": 0.1271,
+      "p90": 0.338,
+      "p95": 0.3479,
+      "p99": 0.3479,
+      "max": 0.3479
+    },
+    "io.model.setup": {
+      "n": 13,
+      "sum": 57.3245,
+      "mean": 4.4096,
+      "p50": 3.3751,
+      "p90": 8.8791,
+      "p95": 15.2146,
+      "p99": 15.2146,
+      "max": 15.2146
+    },
+    "ttft.model.fetch_started": {
+      "n": 12,
+      "sum": 0.1462,
+      "mean": 0.0122,
+      "p50": 0.0117,
+      "p90": 0.0149,
+      "p95": 0.021,
+      "p99": 0.021,
+      "max": 0.021
+    },
+    "ttft.model.response_headers": {
+      "n": 12,
+      "sum": 53940.887,
+      "mean": 4495.0739,
+      "p50": 3516.3948,
+      "p90": 7913.8386,
+      "p95": 9202.4648,
+      "p99": 9202.4648,
+      "max": 9202.4648
+    },
+    "ttft.model.first_content": {
+      "n": 12,
+      "sum": 89804.001,
+      "mean": 7483.6667,
+      "p50": 7006.6787,
+      "p90": 12227.7575,
+      "p95": 12927.7448,
+      "p99": 12927.7448,
+      "max": 12927.7448
+    },
+    "ttft.model.first_text": {
+      "n": 4,
+      "sum": 30455.977,
+      "mean": 7613.9942,
+      "p50": 5643.0162,
+      "p90": 12241.2019,
+      "p95": 12241.2019,
+      "p99": 12241.2019,
+      "max": 12241.2019
+    },
+    "runtime.tool.stage": {
+      "n": 80,
+      "sum": 10830.2438,
+      "mean": 135.378,
+      "p50": 2.4293,
+      "p90": 68.9185,
+      "p95": 1022.1132,
+      "p99": 2336.1717,
+      "max": 2336.1717
+    },
+    "tool.schedule.running_preparation": {
+      "n": 15,
+      "sum": 44.4444,
+      "mean": 2.963,
+      "p50": 2.8731,
+      "p90": 4.0168,
+      "p95": 5.1604,
+      "p99": 5.1604,
+      "max": 5.1604
+    },
+    "tool.execution.stage": {
+      "n": 315,
+      "sum": 10631.4434,
+      "mean": 33.7506,
+      "p50": 0.0973,
+      "p90": 4.9682,
+      "p95": 8.7169,
+      "p99": 1614.6055,
+      "max": 2319.0995
+    },
+    "io.fs.read_text_range": {
+      "n": 12,
+      "sum": 145.5875,
+      "mean": 12.1323,
+      "p50": 9.6879,
+      "p90": 17.3088,
+      "p95": 42.9551,
+      "p99": 42.9551,
+      "max": 42.9551
+    },
+    "tool.call.completed": {
+      "n": 15,
+      "sum": 10467.0,
+      "mean": 697.8,
+      "p50": 381.0,
+      "p90": 2003.0,
+      "p95": 2324.0,
+      "p99": 2324.0,
+      "max": 2324.0
+    },
+    "tool.execution.terminal": {
+      "n": 15,
+      "sum": 10632.5477,
+      "mean": 708.8365,
+      "p50": 399.5495,
+      "p90": 2011.5704,
+      "p95": 2332.6264,
+      "p99": 2332.6264,
+      "max": 2332.6264
+    },
+    "tool.schedule.settled": {
+      "n": 15,
+      "sum": 10634.6538,
+      "mean": 708.9769,
+      "p50": 399.6355,
+      "p90": 2011.6966,
+      "p95": 2332.7328,
+      "p99": 2332.7328,
+      "max": 2332.7328
+    },
+    "tool.schedule.barrier": {
+      "n": 30,
+      "sum": 21274.136,
+      "mean": 709.1379,
+      "p50": 399.7572,
+      "p90": 2011.7762,
+      "p95": 2332.8454,
+      "p99": 2332.9669,
+      "max": 2332.9669
+    },
+    "tool.schedule.terminal": {
+      "n": 14,
+      "sum": 10698.8142,
+      "mean": 764.201,
+      "p50": 68.761,
+      "p90": 2037.3657,
+      "p95": 2336.0604,
+      "p99": 2336.0604,
+      "max": 2336.0604
+    },
+    "model.sdk.stream.completed": {
+      "n": 12,
+      "sum": 106142.0,
+      "mean": 8845.1667,
+      "p50": 7789.0,
+      "p90": 13601.0,
+      "p95": 13677.0,
+      "p99": 13677.0,
+      "max": 13677.0
+    },
+    "ttft.model.completed": {
+      "n": 12,
+      "sum": 106142.0,
+      "mean": 8845.1667,
+      "p50": 7789.0,
+      "p90": 13601.0,
+      "p95": 13677.0,
+      "p99": 13677.0,
+      "max": 13677.0
+    },
+    "model.request.completed": {
+      "n": 24,
+      "sum": 213000.0,
+      "mean": 8875.0,
+      "p50": 7843.0,
+      "p90": 13656.0,
+      "p95": 13677.0,
+      "p99": 13740.0,
+      "max": 13740.0
+    },
+    "model.network.completed": {
+      "n": 12,
+      "sum": 106142.0,
+      "mean": 8845.1667,
+      "p50": 7789.0,
+      "p90": 13601.0,
+      "p95": 13677.0,
+      "p99": 13677.0,
+      "max": 13677.0
+    },
+    "io.model.stream_assembly": {
+      "n": 12,
+      "sum": 106359.833,
+      "mean": 8863.3194,
+      "p50": 7810.4416,
+      "p90": 13612.8633,
+      "p95": 13702.7348,
+      "p99": 13702.7348,
+      "max": 13702.7348
+    },
+    "tool.bash.process.exited": {
+      "n": 6,
+      "sum": 8007.0,
+      "mean": 1334.5,
+      "p50": 1476.0,
+      "p90": 2213.0,
+      "p95": 2213.0,
+      "p99": 2213.0,
+      "max": 2213.0
+    },
+    "background_task.publish": {
+      "n": 2,
+      "sum": 8.539,
+      "mean": 4.2695,
+      "p50": 3.6188,
+      "p90": 4.9202,
+      "p95": 4.9202,
+      "p99": 4.9202,
+      "max": 4.9202
+    },
+    "background_task.tracking.terminal": {
+      "n": 1,
+      "sum": 58588.0,
+      "mean": 58588.0,
+      "p50": 58588.0,
+      "p90": 58588.0,
+      "p95": 58588.0,
+      "p99": 58588.0,
+      "max": 58588.0
+    },
+    "turn.completed": {
+      "n": 1,
+      "sum": 117463.0,
+      "mean": 117463.0,
+      "p50": 117463.0,
+      "p90": 117463.0,
+      "p95": 117463.0,
+      "p99": 117463.0,
+      "max": 117463.0
+    },
+    "io.fs.list_directory": {
+      "n": 1,
+      "sum": 148.9342,
+      "mean": 148.9342,
+      "p50": 148.9342,
+      "p90": 148.9342,
+      "p95": 148.9342,
+      "p99": 148.9342,
+      "max": 148.9342
+    }
+  },
+  "stageDurationsMs": {
+    "pipeline.preparation.mcp": {
+      "n": 12,
+      "sum": 7.3092,
+      "mean": 0.6091,
+      "p50": 0.622,
+      "p90": 0.7638,
+      "p95": 1.0437,
+      "p99": 1.0437,
+      "max": 1.0437
+    },
+    "pipeline.preparation.attachments": {
+      "n": 12,
+      "sum": 114.1269,
+      "mean": 9.5106,
+      "p50": 3.4357,
+      "p90": 7.2857,
+      "p95": 72.6858,
+      "p99": 72.6858,
+      "max": 72.6858
+    },
+    "pipeline.preparation.microcompact": {
+      "n": 12,
+      "sum": 21.3972,
+      "mean": 1.7831,
+      "p50": 1.7514,
+      "p90": 2.1851,
+      "p95": 2.4987,
+      "p99": 2.4987,
+      "max": 2.4987
+    },
+    "pipeline.preparation.autocompact": {
+      "n": 12,
+      "sum": 18.5301,
+      "mean": 1.5442,
+      "p50": 1.4996,
+      "p90": 1.7349,
+      "p95": 1.9839,
+      "p99": 1.9839,
+      "max": 1.9839
+    },
+    "pipeline.preparation.compaction_guard": {
+      "n": 12,
+      "sum": 1.6217,
+      "mean": 0.1351,
+      "p50": 0.0967,
+      "p90": 0.3201,
+      "p95": 0.3246,
+      "p99": 0.3246,
+      "max": 0.3246
+    },
+    "pipeline.preparation.announcements": {
+      "n": 12,
+      "sum": 1.5165,
+      "mean": 0.1264,
+      "p50": 0.1069,
+      "p90": 0.1772,
+      "p95": 0.2227,
+      "p99": 0.2227,
+      "max": 0.2227
+    },
+    "pipeline.preparation.prompt_snapshot": {
+      "n": 12,
+      "sum": 1.409,
+      "mean": 0.1174,
+      "p50": 0.0976,
+      "p90": 0.209,
+      "p95": 0.2463,
+      "p99": 0.2463,
+      "max": 0.2463
+    },
+    "pipeline.model.tool_input": {
+      "n": 15,
+      "sum": 2979.7527,
+      "mean": 198.6502,
+      "p50": 20.0937,
+      "p90": 874.6382,
+      "p95": 1206.9364,
+      "p99": 1206.9364,
+      "max": 1206.9364
+    },
+    "pipeline.model.tool_call_drain": {
+      "n": 15,
+      "sum": 36.7115,
+      "mean": 2.4474,
+      "p50": 2.4022,
+      "p90": 3.2079,
+      "p95": 4.9853,
+      "p99": 4.9853,
+      "max": 4.9853
+    },
+    "runtime_tool.schedule": {
+      "n": 21,
+      "sum": 3.6864,
+      "mean": 0.1755,
+      "p50": 0.1342,
+      "p90": 0.2515,
+      "p95": 0.2564,
+      "p99": 0.8438,
+      "max": 0.8438
+    },
+    "runtime_tool.scheduled_publish": {
+      "n": 15,
+      "sum": 70.694,
+      "mean": 4.7129,
+      "p50": 4.823,
+      "p90": 6.5449,
+      "p95": 8.3057,
+      "p99": 8.3057,
+      "max": 8.3057
+    },
+    "runtime_tool.running_preparation": {
+      "n": 15,
+      "sum": 42.9983,
+      "mean": 2.8666,
+      "p50": 2.78,
+      "p90": 3.8828,
+      "p95": 4.9573,
+      "p99": 4.9573,
+      "max": 4.9573
+    },
+    "executor.admission": {
+      "n": 15,
+      "sum": 0.9589,
+      "mean": 0.0639,
+      "p50": 0.0559,
+      "p90": 0.117,
+      "p95": 0.146,
+      "p99": 0.146,
+      "max": 0.146
+    },
+    "executor.lookup": {
+      "n": 15,
+      "sum": 0.8537,
+      "mean": 0.0569,
+      "p50": 0.0438,
+      "p90": 0.0944,
+      "p95": 0.227,
+      "p99": 0.227,
+      "max": 0.227
+    },
+    "executor.retain_execution": {
+      "n": 15,
+      "sum": 0.8043,
+      "mean": 0.0536,
+      "p50": 0.037,
+      "p90": 0.1116,
+      "p95": 0.2129,
+      "p99": 0.2129,
+      "max": 0.2129
+    },
+    "executor.validation": {
+      "n": 30,
+      "sum": 4.6017,
+      "mean": 0.1534,
+      "p50": 0.0747,
+      "p90": 0.5237,
+      "p95": 0.7554,
+      "p99": 0.7682,
+      "max": 0.7682
+    },
+    "executor.tool_validation": {
+      "n": 15,
+      "sum": 3.1154,
+      "mean": 0.2077,
+      "p50": 0.1079,
+      "p90": 0.3351,
+      "p95": 1.2648,
+      "p99": 1.2648,
+      "max": 1.2648
+    },
+    "executor.pre_hook": {
+      "n": 15,
+      "sum": 0.8522,
+      "mean": 0.0568,
+      "p50": 0.0376,
+      "p90": 0.1272,
+      "p95": 0.1496,
+      "p99": 0.1496,
+      "max": 0.1496
+    },
+    "executor.permission_rules": {
+      "n": 15,
+      "sum": 5.1708,
+      "mean": 0.3447,
+      "p50": 0.3014,
+      "p90": 0.5578,
+      "p95": 0.6376,
+      "p99": 0.6376,
+      "max": 0.6376
+    },
+    "executor.permission_evaluation": {
+      "n": 15,
+      "sum": 17.2154,
+      "mean": 1.1477,
+      "p50": 0.3556,
+      "p90": 2.7367,
+      "p95": 4.4951,
+      "p99": 4.4951,
+      "max": 4.4951
+    },
+    "executor.permission": {
+      "n": 15,
+      "sum": 27.0869,
+      "mean": 1.8058,
+      "p50": 1.6513,
+      "p90": 3.8629,
+      "p95": 5.0059,
+      "p99": 5.0059,
+      "max": 5.0059
+    },
+    "executor.started_publish": {
+      "n": 15,
+      "sum": 69.3668,
+      "mean": 4.6245,
+      "p50": 4.6795,
+      "p90": 6.0289,
+      "p95": 7.4603,
+      "p99": 7.4603,
+      "max": 7.4603
+    },
+    "executor.handler_preparation": {
+      "n": 15,
+      "sum": 3.1034,
+      "mean": 0.2069,
+      "p50": 0.1715,
+      "p90": 0.3173,
+      "p95": 0.4346,
+      "p99": 0.4346,
+      "max": 0.4346
+    },
+    "executor.handler": {
+      "n": 15,
+      "sum": 10386.6858,
+      "mean": 692.4457,
+      "p50": 371.9072,
+      "p90": 1996.4855,
+      "p95": 2319.0995,
+      "p99": 2319.0995,
+      "max": 2319.0995
+    },
+    "executor.output_validation": {
+      "n": 15,
+      "sum": 6.3413,
+      "mean": 0.4228,
+      "p50": 0.1863,
+      "p90": 0.9137,
+      "p95": 3.1551,
+      "p99": 3.1551,
+      "max": 3.1551
+    },
+    "executor.serialize": {
+      "n": 15,
+      "sum": 4.3383,
+      "mean": 0.2892,
+      "p50": 0.2257,
+      "p90": 0.7185,
+      "p95": 0.8367,
+      "p99": 0.8367,
+      "max": 0.8367
+    },
+    "executor.post_hook": {
+      "n": 15,
+      "sum": 0.8246,
+      "mean": 0.055,
+      "p50": 0.0491,
+      "p90": 0.132,
+      "p95": 0.1518,
+      "p99": 0.1518,
+      "max": 0.1518
+    },
+    "executor.context_formatting": {
+      "n": 30,
+      "sum": 1.1879,
+      "mean": 0.0396,
+      "p50": 0.0412,
+      "p90": 0.0593,
+      "p95": 0.0884,
+      "p99": 0.0985,
+      "max": 0.0985
+    },
+    "executor.result_projection": {
+      "n": 15,
+      "sum": 1.7694,
+      "mean": 0.118,
+      "p50": 0.0761,
+      "p90": 0.1821,
+      "p95": 0.7548,
+      "p99": 0.7548,
+      "max": 0.7548
+    },
+    "executor.terminal_publish": {
+      "n": 15,
+      "sum": 87.1746,
+      "mean": 5.8116,
+      "p50": 5.646,
+      "p90": 7.9517,
+      "p95": 10.1831,
+      "p99": 10.1831,
+      "max": 10.1831
+    },
+    "executor.background_registration": {
+      "n": 15,
+      "sum": 9.992,
+      "mean": 0.6661,
+      "p50": 0.0594,
+      "p90": 0.5285,
+      "p95": 8.7169,
+      "p99": 8.7169,
+      "max": 8.7169
+    },
+    "runtime_tool.batch_complete_publish": {
+      "n": 15,
+      "sum": 11.2058,
+      "mean": 0.7471,
+      "p50": 0.8005,
+      "p90": 1.0386,
+      "p95": 1.1655,
+      "p99": 1.1655,
+      "max": 1.1655
+    },
+    "runtime_tool.execute": {
+      "n": 14,
+      "sum": 10701.6593,
+      "mean": 764.4042,
+      "p50": 68.9756,
+      "p90": 2037.6457,
+      "p95": 2336.1717,
+      "p99": 2336.1717,
+      "max": 2336.1717
+    },
+    "pipeline.streaming.drain": {
+      "n": 12,
+      "sum": 445.887,
+      "mean": 37.1572,
+      "p50": 0.1392,
+      "p90": 0.2268,
+      "p95": 444.4366,
+      "p99": 444.4366,
+      "max": 444.4366
+    },
+    "pipeline.settlement.usage": {
+      "n": 15,
+      "sum": 25.5326,
+      "mean": 1.7022,
+      "p50": 1.8049,
+      "p90": 2.1428,
+      "p95": 2.2714,
+      "p99": 2.2714,
+      "max": 2.2714
+    },
+    "pipeline.settlement.media": {
+      "n": 15,
+      "sum": 1.598,
+      "mean": 0.1065,
+      "p50": 0.0729,
+      "p90": 0.2523,
+      "p95": 0.3311,
+      "p99": 0.3311,
+      "max": 0.3311
+    },
+    "pipeline.settlement.part": {
+      "n": 15,
+      "sum": 41.0094,
+      "mean": 2.734,
+      "p50": 2.8112,
+      "p90": 3.4417,
+      "p95": 3.583,
+      "p99": 3.583,
+      "max": 3.583
+    },
+    "pipeline.settlement.checkpoint": {
+      "n": 15,
+      "sum": 1.8066,
+      "mean": 0.1204,
+      "p50": 0.0956,
+      "p90": 0.1548,
+      "p95": 0.4477,
+      "p99": 0.4477,
+      "max": 0.4477
+    },
+    "pipeline.settlement.anchor": {
+      "n": 15,
+      "sum": 15.3517,
+      "mean": 1.0234,
+      "p50": 1.0414,
+      "p90": 1.4042,
+      "p95": 1.5234,
+      "p99": 1.5234,
+      "max": 1.5234
+    },
+    "pipeline.settlement.ledger": {
+      "n": 15,
+      "sum": 10.5198,
+      "mean": 0.7013,
+      "p50": 0.6601,
+      "p90": 1.0078,
+      "p95": 1.1166,
+      "p99": 1.1166,
+      "max": 1.1166
+    },
+    "pipeline.settlement.follow_up": {
+      "n": 15,
+      "sum": 1.3484,
+      "mean": 0.0899,
+      "p50": 0.0556,
+      "p90": 0.2024,
+      "p95": 0.3438,
+      "p99": 0.3438,
+      "max": 0.3438
+    },
+    "pipeline.settlement.attachments": {
+      "n": 11,
+      "sum": 1.1918,
+      "mean": 0.1083,
+      "p50": 0.0846,
+      "p90": 0.1332,
+      "p95": 0.3452,
+      "p99": 0.3452,
+      "max": 0.3452
+    },
+    "pipeline.continuation.warnings": {
+      "n": 11,
+      "sum": 1.7772,
+      "mean": 0.1616,
+      "p50": 0.1245,
+      "p90": 0.2083,
+      "p95": 0.6101,
+      "p99": 0.6101,
+      "max": 0.6101
+    },
+    "pipeline.continuation.step_finish": {
+      "n": 11,
+      "sum": 56.5778,
+      "mean": 5.1434,
+      "p50": 5.3522,
+      "p90": 6.1709,
+      "p95": 6.9045,
+      "p99": 6.9045,
+      "max": 6.9045
+    },
+    "pipeline.continuation.guide_drain": {
+      "n": 11,
+      "sum": 1.2365,
+      "mean": 0.1124,
+      "p50": 0.088,
+      "p90": 0.1278,
+      "p95": 0.368,
+      "p99": 0.368,
+      "max": 0.368
+    },
+    "pipeline.continuation.tail": {
+      "n": 11,
+      "sum": 63.0451,
+      "mean": 5.7314,
+      "p50": 5.8457,
+      "p90": 7.3124,
+      "p95": 7.62,
+      "p99": 7.62,
+      "max": 7.62
+    }
+  },
+  "numericFieldMetrics": {
+    "runtime.event.sink.summary.sinkIndex": {
+      "n": 148,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "runtime.event.sink.summary.count": {
+      "n": 148,
+      "sum": 687.0,
+      "mean": 4.6419,
+      "p50": 1.0,
+      "p90": 8.0,
+      "p95": 9.0,
+      "p99": 100.0,
+      "max": 100.0
+    },
+    "runtime.event.sink.summary.failed": {
+      "n": 148,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "runtime.event.sink.summary.maxDurationMs": {
+      "n": 148,
+      "sum": 271.9663,
+      "mean": 1.8376,
+      "p50": 1.1233,
+      "p90": 3.8817,
+      "p95": 4.403,
+      "p99": 5.688,
+      "max": 6.3386
+    },
+    "runtime.event.sink.summary.firstSessionEventSequenceNumber": {
+      "n": 148,
+      "sum": 2615849.0,
+      "mean": 17674.6554,
+      "p50": 17786.0,
+      "p90": 17975.0,
+      "p95": 17992.0,
+      "p99": 18196.0,
+      "max": 18217.0
+    },
+    "runtime.event.sink.summary.lastSessionEventSequenceNumber": {
+      "n": 148,
+      "sum": 2616392.0,
+      "mean": 17678.3243,
+      "p50": 17794.0,
+      "p90": 17975.0,
+      "p95": 17992.0,
+      "p99": 18216.0,
+      "max": 18217.0
+    },
+    "runtime.event.pipeline.event_store.append": {
+      "n": 109,
+      "sum": 2.5893,
+      "mean": 0.0238,
+      "p50": 0.014,
+      "p90": 0.0513,
+      "p95": 0.0957,
+      "p99": 0.1357,
+      "max": 0.1465
+    },
+    "runtime.event.pipeline.session_event.persist_durable": {
+      "n": 109,
+      "sum": 2.279,
+      "mean": 0.0209,
+      "p50": 0.0045,
+      "p90": 0.0263,
+      "p95": 0.0377,
+      "p99": 0.2447,
+      "max": 1.0501
+    },
+    "runtime.event.pipeline.session_event.record_usage": {
+      "n": 109,
+      "sum": 71.4615,
+      "mean": 0.6556,
+      "p50": 0.0198,
+      "p90": 1.8688,
+      "p95": 2.0229,
+      "p99": 2.4563,
+      "max": 3.5081
+    },
+    "runtime.event.pipeline.session_event.notify_sinks": {
+      "n": 109,
+      "sum": 243.9632,
+      "mean": 2.2382,
+      "p50": 2.0811,
+      "p90": 4.2756,
+      "p95": 4.7406,
+      "p99": 5.859,
+      "max": 6.4981
+    },
+    "io.protocol.write.summary.writeCount": {
+      "n": 46,
+      "sum": 1585.0,
+      "mean": 34.4565,
+      "p50": 32.0,
+      "p90": 69.0,
+      "p95": 76.0,
+      "p99": 120.0,
+      "max": 120.0
+    },
+    "io.protocol.write.summary.callbackCount": {
+      "n": 46,
+      "sum": 1585.0,
+      "mean": 34.4565,
+      "p50": 32.0,
+      "p90": 69.0,
+      "p95": 76.0,
+      "p99": 120.0,
+      "max": 120.0
+    },
+    "io.protocol.write.summary.callbackErrorCount": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.writeErrorCount": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.encodingErrorCount": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.bytes": {
+      "n": 46,
+      "sum": 17453953.0,
+      "mean": 379433.7609,
+      "p50": 100976.0,
+      "p90": 651546.0,
+      "p95": 896110.0,
+      "p99": 5162880.0,
+      "max": 5162880.0
+    },
+    "io.protocol.write.summary.encodingDurationMs": {
+      "n": 46,
+      "sum": 97.3826,
+      "mean": 2.117,
+      "p50": 0.6538,
+      "p90": 4.7778,
+      "p95": 6.6203,
+      "p99": 21.1055,
+      "max": 21.1055
+    },
+    "io.protocol.write.summary.callbackDurationMs": {
+      "n": 46,
+      "sum": 39186.8836,
+      "mean": 851.8888,
+      "p50": 100.9412,
+      "p90": 2516.8198,
+      "p95": 3724.1946,
+      "p99": 7592.5899,
+      "max": 7592.5899
+    },
+    "io.protocol.write.summary.backpressureCount": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.observationDroppedCount": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.writableHighWaterBytes": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "io.protocol.write.summary.pendingWrites": {
+      "n": 46,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "model.request.preparation.nextRequestPreparationMs": {
+      "n": 12,
+      "sum": 666.6798,
+      "mean": 55.5567,
+      "p50": 31.2903,
+      "p90": 113.0923,
+      "p95": 127.0484,
+      "p99": 127.0484,
+      "max": 127.0484
+    },
+    "io.model.stream_assembly.attempt": {
+      "n": 24,
+      "sum": 24.0,
+      "mean": 1.0,
+      "p50": 1.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "runtime.event.pipeline.summary.event_store.append": {
+      "n": 87,
+      "sum": 8.526,
+      "mean": 0.098,
+      "p50": 0.0214,
+      "p90": 0.1021,
+      "p95": 0.7731,
+      "p99": 1.5239,
+      "max": 1.5239
+    },
+    "runtime.event.pipeline.summary.session_event.persist_durable": {
+      "n": 87,
+      "sum": 8.7905,
+      "mean": 0.101,
+      "p50": 0.0125,
+      "p90": 0.1245,
+      "p95": 0.8779,
+      "p99": 1.5396,
+      "max": 1.5396
+    },
+    "runtime.event.pipeline.summary.session_event.record_usage": {
+      "n": 87,
+      "sum": 5.6115,
+      "mean": 0.0645,
+      "p50": 0.0098,
+      "p90": 0.1996,
+      "p95": 0.3211,
+      "p99": 0.9963,
+      "max": 0.9963
+    },
+    "runtime.event.pipeline.summary.session_event.notify_sinks": {
+      "n": 87,
+      "sum": 257.5167,
+      "mean": 2.96,
+      "p50": 0.8924,
+      "p90": 8.9156,
+      "p95": 13.1955,
+      "p99": 31.0797,
+      "max": 31.0797
+    },
+    "tool.schedule.mode.queueDepth": {
+      "n": 15,
+      "sum": 16.0,
+      "mean": 1.0667,
+      "p50": 1.0,
+      "p90": 1.0,
+      "p95": 2.0,
+      "p99": 2.0,
+      "max": 2.0
+    },
+    "tool.schedule.mode.active": {
+      "n": 15,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "tool.schedule.mode.peakActive": {
+      "n": 15,
+      "sum": 1.0,
+      "mean": 0.0667,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "tool.schedule.mode.globalPeakActive": {
+      "n": 15,
+      "sum": 27.0,
+      "mean": 1.8,
+      "p50": 2.0,
+      "p90": 2.0,
+      "p95": 2.0,
+      "p99": 2.0,
+      "max": 2.0
+    },
+    "tool.schedule.mode.maxConcurrency": {
+      "n": 15,
+      "sum": 150.0,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p90": 10.0,
+      "p95": 10.0,
+      "p99": 10.0,
+      "max": 10.0
+    },
+    "tool.schedule.mode.effectiveConcurrency": {
+      "n": 15,
+      "sum": 150.0,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p90": 10.0,
+      "p95": 10.0,
+      "p99": 10.0,
+      "max": 10.0
+    },
+    "tool.schedule.dispatch.queueWaitMs": {
+      "n": 15,
+      "sum": 1682.3714,
+      "mean": 112.1581,
+      "p50": 3.3467,
+      "p90": 5.4609,
+      "p95": 1636.6342,
+      "p99": 1636.6342,
+      "max": 1636.6342
+    },
+    "tool.schedule.dispatch.queueDepth": {
+      "n": 15,
+      "sum": 1.0,
+      "mean": 0.0667,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "tool.schedule.dispatch.active": {
+      "n": 15,
+      "sum": 15.0,
+      "mean": 1.0,
+      "p50": 1.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "tool.schedule.dispatch.peakActive": {
+      "n": 15,
+      "sum": 15.0,
+      "mean": 1.0,
+      "p50": 1.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "tool.schedule.dispatch.globalPeakActive": {
+      "n": 15,
+      "sum": 29.0,
+      "mean": 1.9333,
+      "p50": 2.0,
+      "p90": 2.0,
+      "p95": 2.0,
+      "p99": 2.0,
+      "max": 2.0
+    },
+    "tool.schedule.dispatch.maxConcurrency": {
+      "n": 15,
+      "sum": 150.0,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p90": 10.0,
+      "p95": 10.0,
+      "p99": 10.0,
+      "max": 10.0
+    },
+    "tool.performance.totalMs": {
+      "n": 15,
+      "sum": 10530.5659,
+      "mean": 702.0377,
+      "p50": 387.0277,
+      "p90": 2006.3217,
+      "p95": 2327.3895,
+      "p99": 2327.3895,
+      "max": 2327.3895
+    },
+    "tool.performance.permissionWaitMs": {
+      "n": 15,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "tool.performance.preHookMs": {
+      "n": 15,
+      "sum": 1.4192,
+      "mean": 0.0946,
+      "p50": 0.0819,
+      "p90": 0.2135,
+      "p95": 0.2147,
+      "p99": 0.2147,
+      "max": 0.2147
+    },
+    "tool.performance.handlerMs": {
+      "n": 15,
+      "sum": 10387.9543,
+      "mean": 692.5303,
+      "p50": 372.0506,
+      "p90": 1996.5633,
+      "p95": 2319.148,
+      "p99": 2319.148,
+      "max": 2319.148
+    },
+    "tool.performance.serializationMs": {
+      "n": 15,
+      "sum": 5.1342,
+      "mean": 0.3423,
+      "p50": 0.2778,
+      "p90": 0.7885,
+      "p95": 0.9032,
+      "p99": 0.9032,
+      "max": 0.9032
+    },
+    "tool.performance.postHookMs": {
+      "n": 15,
+      "sum": 1.3221,
+      "mean": 0.0881,
+      "p50": 0.084,
+      "p90": 0.1829,
+      "p95": 0.1971,
+      "p99": 0.1971,
+      "max": 0.1971
+    },
+    "tool.performance.resultEventPublishMs": {
+      "n": 15,
+      "sum": 88.2216,
+      "mean": 5.8814,
+      "p50": 5.7573,
+      "p90": 8.0994,
+      "p95": 10.2366,
+      "p99": 10.2366,
+      "max": 10.2366
+    },
+    "tool.performance.terminalDurationMs": {
+      "n": 15,
+      "sum": 10619.3842,
+      "mean": 707.9589,
+      "p50": 397.2968,
+      "p90": 2011.3555,
+      "p95": 2332.3637,
+      "p99": 2332.3637,
+      "max": 2332.3637
+    },
+    "tool.performance.originalBytes": {
+      "n": 15,
+      "sum": 87516.0,
+      "mean": 5834.4,
+      "p50": 2151.0,
+      "p90": 14749.0,
+      "p95": 30188.0,
+      "p99": 30188.0,
+      "max": 30188.0
+    },
+    "tool.performance.modelVisibleBytes": {
+      "n": 15,
+      "sum": 87516.0,
+      "mean": 5834.4,
+      "p50": 2151.0,
+      "p90": 14749.0,
+      "p95": 30188.0,
+      "p99": 30188.0,
+      "max": 30188.0
+    },
+    "tool.schedule.terminal.queueDepth": {
+      "n": 14,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "tool.schedule.terminal.active": {
+      "n": 14,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "tool.schedule.terminal.peakActive": {
+      "n": 14,
+      "sum": 14.0,
+      "mean": 1.0,
+      "p50": 1.0,
+      "p90": 1.0,
+      "p95": 1.0,
+      "p99": 1.0,
+      "max": 1.0
+    },
+    "tool.schedule.terminal.globalPeakActive": {
+      "n": 14,
+      "sum": 28.0,
+      "mean": 2.0,
+      "p50": 2.0,
+      "p90": 2.0,
+      "p95": 2.0,
+      "p99": 2.0,
+      "max": 2.0
+    },
+    "tool.schedule.terminal.maxConcurrency": {
+      "n": 14,
+      "sum": 140.0,
+      "mean": 10.0,
+      "p50": 10.0,
+      "p90": 10.0,
+      "p95": 10.0,
+      "p99": 10.0,
+      "max": 10.0
+    },
+    "io.model.stream_assembly.chunkCount": {
+      "n": 12,
+      "sum": 1265.0,
+      "mean": 105.4167,
+      "p50": 87.0,
+      "p90": 220.0,
+      "p95": 242.0,
+      "p99": 242.0,
+      "max": 242.0
+    },
+    "io.model.stream_assembly.assemblyDurationMs": {
+      "n": 12,
+      "sum": 28.2765,
+      "mean": 2.3564,
+      "p50": 1.4567,
+      "p90": 4.7658,
+      "p95": 7.1702,
+      "p99": 7.1702,
+      "max": 7.1702
+    },
+    "io.model.stream_assembly.textDeltaChars": {
+      "n": 12,
+      "sum": 631.0,
+      "mean": 52.5833,
+      "p50": 0.0,
+      "p90": 112.0,
+      "p95": 393.0,
+      "p99": 393.0,
+      "max": 393.0
+    },
+    "io.model.stream_assembly.reasoningDeltaChars": {
+      "n": 12,
+      "sum": 194.0,
+      "mean": 16.1667,
+      "p50": 22.0,
+      "p90": 29.0,
+      "p95": 32.0,
+      "p99": 32.0,
+      "max": 32.0
+    },
+    "io.model.stream_assembly.toolCallCount": {
+      "n": 12,
+      "sum": 15.0,
+      "mean": 1.25,
+      "p50": 1.0,
+      "p90": 3.0,
+      "p95": 3.0,
+      "p99": 3.0,
+      "max": 3.0
+    },
+    "tool.detail.command.runMs": {
+      "n": 6,
+      "sum": 8007.0,
+      "mean": 1334.5,
+      "p50": 1476.0,
+      "p90": 2213.0,
+      "p95": 2213.0,
+      "p99": 2213.0,
+      "max": 2213.0
+    },
+    "tool.detail.command.noOutputMs": {
+      "n": 6,
+      "sum": 8007.0,
+      "mean": 1334.5,
+      "p50": 1476.0,
+      "p90": 2213.0,
+      "p95": 2213.0,
+      "p99": 2213.0,
+      "max": 2213.0
+    },
+    "tool.detail.command.outputBytes": {
+      "n": 6,
+      "sum": 60611.0,
+      "mean": 10101.8333,
+      "p50": 2406.0,
+      "p90": 35294.0,
+      "p95": 35294.0,
+      "p99": 35294.0,
+      "max": 35294.0
+    },
+    "tool.detail.command.count": {
+      "n": 7,
+      "sum": 23.0,
+      "mean": 3.2857,
+      "p50": 3.0,
+      "p90": 5.0,
+      "p95": 5.0,
+      "p99": 5.0,
+      "max": 5.0
+    },
+    "tool.detail.command.exitCode": {
+      "n": 6,
+      "sum": 0.0,
+      "mean": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "tool.results.settlement.toolResultsSettlementMs": {
+      "n": 11,
+      "sum": 110.5717,
+      "mean": 10.052,
+      "p50": 8.008,
+      "p90": 20.9425,
+      "p95": 23.0137,
+      "p99": 23.0137,
+      "max": 23.0137
+    },
+    "tool.results.settlement.resultCount": {
+      "n": 11,
+      "sum": 15.0,
+      "mean": 1.3636,
+      "p50": 1.0,
+      "p90": 3.0,
+      "p95": 3.0,
+      "p99": 3.0,
+      "max": 3.0
+    }
+  },
+  "historicReference": {
+    "bundleSha256": "131a98fb63f3e703fac27f8bdca77af044c7896069681273dd128b63c6a7a48d",
+    "buildCommitId": "e7fdb409ef0fb64b3b80adaa31df1a405506ddb4",
+    "networkByProviderModelSourceMs": {
+      "new-provider-2/MiniMax-M3.1-Flash/main_turn": {
+        "n": 5,
+        "sum": 41619.0,
+        "mean": 8323.8,
+        "p50": 5130.0,
+        "p90": 23828.0,
+        "p95": 23828.0,
+        "p99": 23828.0,
+        "max": 23828.0
+      },
+      "new-provider/gpt-6.1-sol/main_turn": {
+        "n": 895,
+        "sum": 11039301.0,
+        "mean": 12334.4145,
+        "p50": 9200.0,
+        "p90": 19967.0,
+        "p95": 27182.0,
+        "p99": 61768.0,
+        "max": 267113.0
+      },
+      "new-provider/gpt-6.1-sol/subagent": {
+        "n": 1391,
+        "sum": 15591673.0,
+        "mean": 11208.9669,
+        "p50": 7876.0,
+        "p90": 18225.0,
+        "p95": 29330.0,
+        "p99": 71348.0,
+        "max": 217996.0
+      },
+      "new-provider/gpt-6.1-sol/session_title": {
+        "n": 9,
+        "sum": 85010.0,
+        "mean": 9445.5556,
+        "p50": 8334.0,
+        "p90": 14560.0,
+        "p95": 14560.0,
+        "p99": 14560.0,
+        "max": 14560.0
+      },
+      "new-provider/gpt-6.1-sol/compact": {
+        "n": 6,
+        "sum": 1207949.0,
+        "mean": 201324.8333,
+        "p50": 179065.0,
+        "p90": 262674.0,
+        "p95": 262674.0,
+        "p99": 262674.0,
+        "max": 262674.0
+      }
+    },
+    "toolDurationsMs": {
+      "Bash": {
+        "n": 713,
+        "sum": 1344091.0,
+        "mean": 1885.1206,
+        "p50": 451.0,
+        "p90": 3163.0,
+        "p95": 11005.0,
+        "p99": 25392.0,
+        "max": 80724.0
+      },
+      "Read": {
+        "n": 1084,
+        "sum": 41330.0,
+        "mean": 38.1273,
+        "p50": 12.0,
+        "p90": 83.0,
+        "p95": 141.0,
+        "p99": 359.0,
+        "max": 1193.0
+      },
+      "Write": {
+        "n": 22,
+        "sum": 8354.0,
+        "mean": 379.7273,
+        "p50": 76.0,
+        "p90": 394.0,
+        "p95": 562.0,
+        "p99": 5733.0,
+        "max": 5733.0
+      },
+      "Agent": {
+        "n": 33,
+        "sum": 1843.0,
+        "mean": 55.8485,
+        "p50": 41.0,
+        "p90": 127.0,
+        "p95": 146.0,
+        "p99": 174.0,
+        "max": 174.0
+      },
+      "TodoWrite": {
+        "n": 101,
+        "sum": 701.0,
+        "mean": 6.9406,
+        "p50": 6.0,
+        "p90": 10.0,
+        "p95": 12.0,
+        "p99": 26.0,
+        "max": 61.0
+      },
+      "TodoRead": {
+        "n": 3,
+        "sum": 8.0,
+        "mean": 2.6667,
+        "p50": 3.0,
+        "p90": 3.0,
+        "p95": 3.0,
+        "p99": 3.0,
+        "max": 3.0
+      },
+      "SendMessage": {
+        "n": 78,
+        "sum": 1520.0,
+        "mean": 19.4872,
+        "p50": 10.0,
+        "p90": 58.0,
+        "p95": 64.0,
+        "p99": 123.0,
+        "max": 123.0
+      },
+      "RespondToCoordinator": {
+        "n": 107,
+        "sum": 613.0,
+        "mean": 5.729,
+        "p50": 6.0,
+        "p90": 9.0,
+        "p95": 10.0,
+        "p99": 13.0,
+        "max": 14.0
+      },
+      "Skill": {
+        "n": 24,
+        "sum": 349.0,
+        "mean": 14.5417,
+        "p50": 11.0,
+        "p90": 24.0,
+        "p95": 25.0,
+        "p99": 72.0,
+        "max": 72.0
+      },
+      "Edit": {
+        "n": 547,
+        "sum": 33284.0,
+        "mean": 60.8483,
+        "p50": 26.0,
+        "p90": 97.0,
+        "p95": 198.0,
+        "p99": 610.0,
+        "max": 2082.0
+      },
+      "TaskOutput": {
+        "n": 9,
+        "sum": 93330.0,
+        "mean": 10370.0,
+        "p50": 1064.0,
+        "p90": 30077.0,
+        "p95": 30077.0,
+        "p99": 30077.0,
+        "max": 30077.0
+      },
+      "mcp__node_repl__js": {
+        "n": 132,
+        "sum": 170552.0,
+        "mean": 1292.0606,
+        "p50": 257.0,
+        "p90": 3168.0,
+        "p95": 5219.0,
+        "p99": 32199.0,
+        "max": 32280.0
+      },
+      "WebFetch": {
+        "n": 8,
+        "sum": 127643.0,
+        "mean": 15955.375,
+        "p50": 14276.0,
+        "p90": 27300.0,
+        "p95": 27300.0,
+        "p99": 27300.0,
+        "max": 27300.0
+      },
+      "TaskStop": {
+        "n": 5,
+        "sum": 353.0,
+        "mean": 70.6,
+        "p50": 33.0,
+        "p90": 202.0,
+        "p95": 202.0,
+        "p99": 202.0,
+        "max": 202.0
+      },
+      "AskUserQuestion": {
+        "n": 1,
+        "sum": 7.0,
+        "mean": 7.0,
+        "p50": 7.0,
+        "p90": 7.0,
+        "p95": 7.0,
+        "p99": 7.0,
+        "max": 7.0
+      },
+      "EnterPlanMode": {
+        "n": 1,
+        "sum": 21.0,
+        "mean": 21.0,
+        "p50": 21.0,
+        "p90": 21.0,
+        "p95": 21.0,
+        "p99": 21.0,
+        "max": 21.0
+      },
+      "ExitPlanMode": {
+        "n": 1,
+        "sum": 70.0,
+        "mean": 70.0,
+        "p50": 70.0,
+        "p90": 70.0,
+        "p95": 70.0,
+        "p99": 70.0,
+        "max": 70.0
+      }
+    },
+    "causalComparisonAllowed": false
+  },
+  "verification": {
+    "workspaceFreshness": "passed",
+    "typecheck": {
+      "exitCode": 0,
+      "nodeVersion": "24.22.1"
+    },
+    "lint": {
+      "exitCode": 0,
+      "warnings": 535,
+      "errors": 0,
+      "nodeVersion": "24.22.1"
+    },
+    "repositoryPinnedNodeVersion": "24.14.0",
+    "pinnedRuntimeGateReproduced": false,
+    "diagnosticTrafficExcluded": true,
+    "applicationSourceChanged": false,
+    "controlledPerformanceTestRun": false,
+    "guiAcceptanceRun": false
+  },
+  "privacy": {
+    "containsPrompts": false,
+    "containsCommands": false,
+    "containsEndpointUrls": false,
+    "containsSessionOrRequestIds": false,
+    "rowAliases": "M01-M12 and T01-T15"
+  }
+}

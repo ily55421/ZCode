@@ -205,10 +205,23 @@ function attachToolTerminalPerformance(
 ): ToolExecutionTelemetry {
   const performance: ToolExecutionTelemetry = {
     ...result.performance,
-    totalMs: elapsedMsSince(totalStartedAt),
+    totalMs: roundProtocolDurationMs(elapsedProtocolMsSince(totalStartedAt)),
   };
   result.performance = performance;
   return performance;
+}
+
+function elapsedProtocolMsSince(startedAt: number): number {
+  // 协议层需要看到原始单调测量，才能让严格 schema 拒绝负数、NaN 或 Infinity；
+  // 诊断链继续使用 elapsedMsSince 的既有非负口径。
+  return performance.now() - startedAt;
+}
+
+function roundProtocolDurationMs(elapsedMs: number | undefined): number | undefined {
+  if (elapsedMs === undefined) return undefined;
+  // 根因：performance.now() 的有效测量可能包含小数毫秒，而工具协议字段要求整数。
+  // 只在组装协议 performance 时取整；异常或负测量保留原值，由严格 schema 拒绝。
+  return Number.isFinite(elapsedMs) && elapsedMs >= 0 ? Math.round(elapsedMs) : elapsedMs;
 }
 
 function logPreflightToolTerminal(
@@ -608,7 +621,7 @@ async function executeToolCallImpl(
         options?.signal,
       ),
     );
-    const preHookMs = elapsedMsSince(preHookStartedAt);
+    const preHookMs = elapsedProtocolMsSince(preHookStartedAt);
     // 在各出口按需格式化：成功路径要先做凭据过滤再格式化（见下）；超长 context 会落盘，提前算好会多写一次文件。
     const formatObservedHookContexts = (
       ...args: Parameters<typeof formatToolHookAdditionalContexts>
@@ -907,7 +920,7 @@ async function executeToolCallImpl(
           inputPreemption,
         ),
       );
-      const handlerMs = elapsedMsSince(handlerStartedAt);
+      const handlerMs = elapsedProtocolMsSince(handlerStartedAt);
       const durationMs = Date.now() - startTime;
       if (isToolHandlerFailure(output)) {
         // handler 用返回值表达可预期业务失败；这里只转换到既有异常控制流，
@@ -931,7 +944,7 @@ async function executeToolCallImpl(
           executionAbortController.signal,
         ),
       );
-      const serializationMs = elapsedMsSince(serializationStartedAt);
+      const serializationMs = elapsedProtocolMsSince(serializationStartedAt);
       // 修复原因：Hook 原来按“是否抛错”选事件；Bash 非零退出、MCP isError 不抛错，模型收到
       // is_error: true，Hook 却跑 PostToolUse。现在和 is_error 用同一判定（hooks.md「失败的定义」）：
       // 错误结果只跑 PostToolUseFailure，error 是模型看到的 tool_result 正文。
@@ -967,7 +980,7 @@ async function executeToolCallImpl(
               options?.signal,
             ),
           );
-      const postHookMs = elapsedMsSince(postHookStartedAt);
+      const postHookMs = elapsedProtocolMsSince(postHookStartedAt);
       // 修复原因：Hook 文本原来拼进 tool result、占用它的预算；现在 tool result 只放工具原文，
       // Hook 文本由结算写成这批结果之后的附件。
       // 官方 CUA 帧的 image_ref 凭据不能经 Hook 文本进入模型上下文：去掉这类 context 并按截断记账。
@@ -1005,17 +1018,18 @@ async function executeToolCallImpl(
           officialCua: entry.modelContentProtection === OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
         }),
       );
+      const artifactWriteMs = serialization.artifactWriteMs;
       const perf = mergeToolExecutionTelemetry(readToolExecutionTelemetry(output), {
-        permissionWaitMs,
-        preHookMs,
-        handlerMs,
-        serializationMs,
-        ...(serialization.artifactWriteMs === undefined
+        permissionWaitMs: roundProtocolDurationMs(permissionWaitMs),
+        preHookMs: roundProtocolDurationMs(preHookMs),
+        handlerMs: roundProtocolDurationMs(handlerMs),
+        serializationMs: roundProtocolDurationMs(serializationMs),
+        ...(artifactWriteMs === undefined
           ? {}
-          : { artifactWriteMs: serialization.artifactWriteMs }),
-        postHookMs,
+          : { artifactWriteMs: roundProtocolDurationMs(artifactWriteMs) }),
+        postHookMs: roundProtocolDurationMs(postHookMs),
         // totalMs 是用户感知的工具生命周期；阶段字段只记录各自的实际计时边界。
-        totalMs: elapsedMsSince(totalStartedAt),
+        totalMs: roundProtocolDurationMs(elapsedProtocolMsSince(totalStartedAt)),
       });
 
       const finalModelContent = serialization.modelContent ?? serialization.content;

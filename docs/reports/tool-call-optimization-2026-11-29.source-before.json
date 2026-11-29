@@ -1,0 +1,32 @@
+{
+  "capturedAt": "2026-11-29T09:13:35.541767+00:00",
+  "revision": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+  "nodeVersion": "v24.22.1",
+  "sources": [
+    {
+      "path": "apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+      "sha256": "20b1fcfa0817d50968c67154b8703d299dd9af6018d0d8cb1f5fce33d8cb1ae0"
+    },
+    {
+      "path": "apps/zcode-cli/packages/core/src/context/builder.ts",
+      "sha256": "9600766168074a26b010e5ea1135f27e28d3ffe8881d62d7d9b2439d1cf776a3"
+    },
+    {
+      "path": "apps/zcode-cli/packages/core/src/runtime/methods/context.ts",
+      "sha256": "658724910da79242f4932badd8842efdd2032ecd0e8dfe5afbf318046d5afe43"
+    },
+    {
+      "path": "apps/zcode-cli/packages/core/src/compact/policy.ts",
+      "sha256": "9b9a89a7ec8ab6a8d54f86caabb2bef47daee8fb7ac4859e1335c16a6b79e641"
+    },
+    {
+      "path": "apps/zcode-cli/packages/core/src/compact/microcompact.ts",
+      "sha256": "6276bd1c9a64d525592d6bfee7927759be611d9a2dfd2f5d37a2a67646c78c8b"
+    },
+    {
+      "path": "apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+      "sha256": "89281a4787b2c28b64043ab0b95d272683e9c7a98c3e2855bd6d775f9feb1c4a",
+      "capturedAt": "2026-11-29T09:22:15.325582+00:00"
+    }
+  ]
+}

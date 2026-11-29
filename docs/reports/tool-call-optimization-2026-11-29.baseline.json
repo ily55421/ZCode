@@ -1,0 +1,861 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-29T10:14:40.023333+00:00",
+  "head": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+  "method": "Current tests/configuration with exact two changed production module IDs replaced in temporary Vite transforms by HEAD contents; not a clean checkout of the whole HEAD tree. Original broad failures are retained.",
+  "originalRawReports": [
+    {
+      "label": "core-regressions",
+      "file": "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/core-regressions.json",
+      "sha256": "05eb8e2f06c2124623f3fc91177f84eaa43bce4d5738e2b5973c6766ae0861f1",
+      "total": 595,
+      "passed": 581,
+      "failed": 14
+    },
+    {
+      "label": "bootstrap-regressions",
+      "file": "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json",
+      "sha256": "7d1a13e287fd570f2f7496b5bb2380679b614bb304672c5b98881f4e31d08772",
+      "total": 243,
+      "passed": 236,
+      "failed": 7
+    },
+    {
+      "label": "mcp-regressions",
+      "file": "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/mcp-regressions.json",
+      "sha256": "5658b5c9c5acbfa30847ed49c896809c1aab94674138df58accbda33607880e7",
+      "total": 37,
+      "passed": 37,
+      "failed": 0
+    },
+    {
+      "label": "contracts-regressions",
+      "file": "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/contracts-regressions.json",
+      "sha256": "c5db01bc8a181fc9d7b53a661a59a2b6dc766896503918d32177f4e54b05f4f7",
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    }
+  ],
+  "originalFailures": [
+    {
+      "file": "background-task-control.test.ts",
+      "fullName": "background task control logs pid, exit code and duration of a background Bash process with its toolCallId",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected { Object (traceId, queryId, ...) } to match object { durationMs: 2000, …(5) }"
+      ]
+    },
+    {
+      "file": "background-task-control.test.ts",
+      "fullName": "background task per-tool provider lookup errored 的指引带上快照里的脚本文件，写成工作区相对路径",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'The run\\'s script is at .zcode/workfl…'"
+      ]
+    },
+    {
+      "file": "background-task-control.test.ts",
+      "fullName": "background task per-tool provider lookup stopped(model) 的指引在快照有文件时多一句「编辑它、传 path」",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'Its script is at .zcode/workflow-draf…'"
+      ]
+    },
+    {
+      "file": "context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the Memory section exactly as the frozen provider fixture",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality"
+      ]
+    },
+    {
+      "file": "context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the two project Memory retrieval prompts from the same branch contract",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality"
+      ]
+    },
+    {
+      "file": "context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the Main MEMORY.md index as the exact provider-visible user context source",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected 'Codebase and user instructions are sh…' to contain 'Codebase and user instructions are sh…'"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact re-reads recent files from disk after compact and keeps them in the live read state",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected [] to deeply equal [ [ …(5) ], [ …(5) ], [ …(5) ], …(1) ]"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact skips files denied by read rules and reads ask-rule files without prompting",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected [] to deeply equal [ Array(1) ]"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact cancels compact when a restore read is aborted and keeps the read state",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state (MCS false)",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected +0 to be 1 // Object.is equality"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state (MCS true)",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected +0 to be 1 // Object.is equality"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists approved plan file reference after compact so resume keeps the full plan",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected 'You are ZCode, an interactive agent\\n…' to contain 'A plan file exists from plan mode at:'"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact cleans up earlier persisted compact reminders if a later reminder write fails",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting"
+      ]
+    },
+    {
+      "file": "runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact preserves the reactive compact recent tail across resume",
+      "status": "failed",
+      "firstFailureLines": [
+        "AssertionError: expected false to be true // Object.is equality"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） desktop-continuous fork 回滚后的独立会话可通过真实协议冷订阅",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-t8awhG\\fork-isolation-desktop-continuous.db'"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） web-remote-replayable fork 回滚后的独立会话可通过真实协议冷订阅",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-PSoIDX\\fork-isolation-web-remote-replayable.db-wal'"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） cold rename/delete persist before acknowledgement and duplicate delete does not resume again",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-9d93YX\\metadata.db-shm'"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: desktop-continuous 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-OhH4uT\\missing-reasoning.db-shm'"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: web-remote-replayable 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-ZuAIsa\\missing-reasoning.db-shm'"
+      ]
+    },
+    {
+      "file": "v4-cold-resume.test.ts",
+      "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: 无对应 Registry 模型仍可冷读内容，容量未知而非 20 万",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR",
+        "Error: EBUSY: resource busy or locked, unlink 'C:\\Users\\dds\\AppData\\Local\\Temp\\zcode-v4-cold-resume-BaqWF7\\unknown-model.db'"
+      ]
+    },
+    {
+      "file": "v4-gateway.test.ts",
+      "fullName": "projection 16MiB fault 与恢复 oversize model event 原子拒绝并只终止一次，TurnError 与 cold hydrate 均保持可传输",
+      "status": "failed",
+      "firstFailureLines": [
+        "Error: STACK_TRACE_ERROR"
+      ]
+    }
+  ],
+  "core": {
+    "timing": {
+      "executable": "C:\\Users\\dds\\AppData\\Local\\Author Software\\nvm\\installs\\v24.22.1\\node.exe",
+      "args": [
+        "D:\\code\\ai\\ZCode\\apps\\zcode-cli\\packages\\core\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/background-task-control.test.ts",
+        "tests/context-builder.test.ts",
+        "tests/runtime-compact.test.ts",
+        "--config",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/core-head.config.mjs",
+        "--testNamePattern",
+        "^(?:background task control logs pid, exit code and duration of a background Bash process with its toolCallId|background task per-tool provider lookup errored 的指引带上快照里的脚本文件，写成工作区相对路径|background task per-tool provider lookup stopped\\(model\\) 的指引在快照有文件时多一句「编辑它、传 path」|ContextBuilder meta user context renders the Memory section exactly as the frozen provider fixture|ContextBuilder meta user context renders the two project Memory retrieval prompts from the same branch contract|ContextBuilder meta user context renders the Main MEMORY\\.md index as the exact provider-visible user context source|AgentRuntime manual compact re-reads recent files from disk after compact and keeps them in the live read state|AgentRuntime manual compact skips files denied by read rules and reads ask-rule files without prompting|AgentRuntime manual compact cancels compact when a restore read is aborted and keeps the read state|AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state \\(MCS false\\)|AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state \\(MCS true\\)|AgentRuntime manual compact persists approved plan file reference after compact so resume keeps the full plan|AgentRuntime manual compact cleans up earlier persisted compact reminders if a later reminder write fails|AgentRuntime manual compact preserves the reactive compact recent tail across resume)$",
+        "--reporter=json",
+        "--outputFile",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/core-head.json"
+      ],
+      "cwd": "D:/code/ai/ZCode/apps/zcode-cli/packages/core",
+      "startUtc": "2026-11-29T09:56:28.008Z",
+      "endUtc": "2026-11-29T09:56:41.664Z",
+      "elapsedMs": 13653.026000000002,
+      "code": 1,
+      "signal": null
+    },
+    "executedAssertions": 14,
+    "expectedAssertions": 14,
+    "allSourcesObserved": true,
+    "audit": [
+      {
+        "utc": "2026-11-29T09:56:33.734Z",
+        "id": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+        "exactId": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+        "replaced": true,
+        "inputSha256": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "outputSha256": "455f26fc46a3f63dfa2e6e9625cddb7db78e0d2beff75304ceab5bdef2e24e57",
+        "expectedHeadSha256": "455f26fc46a3f63dfa2e6e9625cddb7db78e0d2beff75304ceab5bdef2e24e57"
+      },
+      {
+        "utc": "2026-11-29T09:56:34.822Z",
+        "id": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "exactId": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "replaced": true,
+        "inputSha256": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "outputSha256": "20b1fcfa0817d50968c67154b8703d299dd9af6018d0d8cb1f5fce33d8cb1ae0",
+        "expectedHeadSha256": "20b1fcfa0817d50968c67154b8703d299dd9af6018d0d8cb1f5fce33d8cb1ae0"
+      }
+    ]
+  },
+  "coreCases": [
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts",
+      "fullName": "background task control logs pid, exit code and duration of a background Bash process with its toolCallId",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected { Object (traceId, queryId, ...) } to match object { durationMs: 2000, …(5) }",
+      "baselineFirstFailure": "AssertionError: expected { Object (traceId, queryId, ...) } to match object { durationMs: 2000, …(5) }",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:1589:7",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:1589:7"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts",
+      "fullName": "background task per-tool provider lookup errored 的指引带上快照里的脚本文件，写成工作区相对路径",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'The run\\'s script is at .zcode/workfl…'",
+      "baselineFirstFailure": "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'The run\\'s script is at .zcode/workfl…'",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:2186:18",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:2186:18"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts",
+      "fullName": "background task per-tool provider lookup stopped(model) 的指引在快照有文件时多一句「编辑它、传 path」",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'Its script is at .zcode/workflow-draf…'",
+      "baselineFirstFailure": "AssertionError: expected '<task-notification>\\n<task-id>dwfrun-…' to contain 'Its script is at .zcode/workflow-draf…'",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:2215:18",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts:2215:18"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the Memory section exactly as the frozen provider fixture",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality",
+      "baselineFirstFailure": "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:586:36",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:586:36"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the two project Memory retrieval prompts from the same branch contract",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality",
+      "baselineFirstFailure": "AssertionError: expected '# Memory\\n\\nYou have a persistent fil…' to be '# Memory\\r\\n\\r\\nYou have a persistent…' // Object.is equality",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:598:28",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:598:28"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts",
+      "fullName": "ContextBuilder meta user context renders the Main MEMORY.md index as the exact provider-visible user context source",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected 'Codebase and user instructions are sh…' to contain 'Codebase and user instructions are sh…'",
+      "baselineFirstFailure": "AssertionError: expected 'Codebase and user instructions are sh…' to contain 'Codebase and user instructions are sh…'",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:629:27",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts:629:27"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact re-reads recent files from disk after compact and keeps them in the live read state",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected [] to deeply equal [ [ …(5) ], [ …(5) ], [ …(5) ], …(1) ]",
+      "baselineFirstFailure": "AssertionError: expected [] to deeply equal [ [ …(5) ], [ …(5) ], [ …(5) ], …(1) ]",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2012:7",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2012:7"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact skips files denied by read rules and reads ask-rule files without prompting",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected [] to deeply equal [ Array(1) ]",
+      "baselineFirstFailure": "AssertionError: expected [] to deeply equal [ Array(1) ]",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2145:68",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2145:68"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact cancels compact when a restore read is aborted and keeps the read state",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting",
+      "baselineFirstFailure": "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2220:6",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2220:6"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state (MCS false)",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected +0 to be 1 // Object.is equality",
+      "baselineFirstFailure": "AssertionError: expected +0 to be 1 // Object.is equality",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2296:34",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2296:34"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists post-compact read reminders across resume without restoring their read state (MCS true)",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected +0 to be 1 // Object.is equality",
+      "baselineFirstFailure": "AssertionError: expected +0 to be 1 // Object.is equality",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2296:34",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2296:34"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact persists approved plan file reference after compact so resume keeps the full plan",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected 'You are ZCode, an interactive agent\\n…' to contain 'A plan file exists from plan mode at:'",
+      "baselineFirstFailure": "AssertionError: expected 'You are ZCode, an interactive agent\\n…' to contain 'A plan file exists from plan mode at:'",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2583:31",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:2583:31"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact cleans up earlier persisted compact reminders if a later reminder write fails",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting",
+      "baselineFirstFailure": "Error: promise resolved \"{ response: 'Compacted', …(5) }\" instead of rejecting",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:3824:50",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:3824:50"
+    },
+    {
+      "file": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts",
+      "fullName": "AgentRuntime manual compact preserves the reactive compact recent tail across resume",
+      "originalStatus": "failed",
+      "baselineStatus": "failed",
+      "sameFirstFailureLine": true,
+      "sameAssertionFrame": true,
+      "originalFirstFailure": "AssertionError: expected false to be true // Object.is equality",
+      "baselineFirstFailure": "AssertionError: expected false to be true // Object.is equality",
+      "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:5315:7",
+      "baselineFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts:5315:7"
+    }
+  ],
+  "coreIntegrity": {
+    "headBefore": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+    "headAfter": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+    "hashesBefore": {
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts": "2f674c2f3ca2d879568548adc273bc2c69497f21c6674d59bbb7010e2871a8fe",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts": "1e3f41e4b99aa3f87e37c3af2e80e051377ab01c908d0e2e4677f8e2d9424a85",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts": "4d674a4ee9a8f02d3e6547a2903f355105e708b2ec3d79c7e264f9eeedb461a5",
+      "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+      "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/core-regressions.json": "05eb8e2f06c2124623f3fc91177f84eaa43bce4d5738e2b5973c6766ae0861f1"
+    },
+    "hashesAfter": {
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/background-task-control.test.ts": "2f674c2f3ca2d879568548adc273bc2c69497f21c6674d59bbb7010e2871a8fe",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/context-builder.test.ts": "1e3f41e4b99aa3f87e37c3af2e80e051377ab01c908d0e2e4677f8e2d9424a85",
+      "D:/code/ai/ZCode/apps/zcode-cli/packages/core/tests/runtime-compact.test.ts": "4d674a4ee9a8f02d3e6547a2903f355105e708b2ec3d79c7e264f9eeedb461a5",
+      "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+      "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/core-regressions.json": "05eb8e2f06c2124623f3fc91177f84eaa43bce4d5738e2b5973c6766ae0861f1"
+    },
+    "protectedFilesUnchanged": true,
+    "statusUnchanged": true,
+    "diffBeforeSha256": "8ea4f5aba97df211957ecc9f12d0065e61dc4069462a3674beedef3b07caa935",
+    "diffAfterSha256": "8ea4f5aba97df211957ecc9f12d0065e61dc4069462a3674beedef3b07caa935",
+    "trackedDiffUnchanged": true,
+    "originalReportUnchanged": true,
+    "endUtc": "2026-11-29T09:56:41.943Z"
+  },
+  "bootstrap": {
+    "scope": "HEAD transpilation versus pre-build existing dist. Both existing dist files were byte-equal to HEAD transpilation and stale versus current source. This paired currentDist is not current-source verification.",
+    "invalidFirstAttemptExcluded": "Replacing source .ts IDs did not intercept dist modules; allSourcesObserved=false, not accepted as baseline evidence.",
+    "fingerprints": [
+      {
+        "src": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "dist": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js",
+        "typescriptVersion": "5.9.3",
+        "compilerOptions": {
+          "module": 99,
+          "target": 99,
+          "esModuleInterop": true,
+          "newLine": 1
+        },
+        "sourceSha256": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "headSourceSha256": "20b1fcfa0817d50968c67154b8703d299dd9af6018d0d8cb1f5fce33d8cb1ae0",
+        "diskDistSha256": "8ab567b281a93541d69dcc967910fb8dfc1bfb15892f3c9405718d8e4d38e5b4",
+        "emittedCurrentSha256": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b",
+        "emittedHeadSha256": "8ab567b281a93541d69dcc967910fb8dfc1bfb15892f3c9405718d8e4d38e5b4",
+        "byteEqualToCurrentTranspile": false,
+        "equalToCurrentTranspileExceptLineEndings": false,
+        "equalToHeadTranspileExceptLineEndings": true,
+        "conclusion": "dist matches HEAD transpilation and differs from current source; stale for this file"
+      },
+      {
+        "src": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+        "dist": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js",
+        "typescriptVersion": "5.9.3",
+        "compilerOptions": {
+          "module": 99,
+          "target": 99,
+          "esModuleInterop": true,
+          "newLine": 1
+        },
+        "sourceSha256": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "headSourceSha256": "455f26fc46a3f63dfa2e6e9625cddb7db78e0d2beff75304ceab5bdef2e24e57",
+        "diskDistSha256": "d748241f0beed098310ba35d69717b47598f5a126fc9c2f4423d41939c31d9af",
+        "emittedCurrentSha256": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927",
+        "emittedHeadSha256": "d748241f0beed098310ba35d69717b47598f5a126fc9c2f4423d41939c31d9af",
+        "byteEqualToCurrentTranspile": false,
+        "equalToCurrentTranspileExceptLineEndings": false,
+        "equalToHeadTranspileExceptLineEndings": true,
+        "conclusion": "dist matches HEAD transpilation and differs from current source; stale for this file"
+      }
+    ],
+    "headTiming": {
+      "executable": "C:\\Users\\dds\\AppData\\Local\\Author Software\\nvm\\installs\\v24.22.1\\node.exe",
+      "args": [
+        "D:\\code\\ai\\ZCode\\apps\\zcode-cli\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/v4-cold-resume.test.ts",
+        "tests/v4-gateway.test.ts",
+        "--config",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/bootstrap-dist-head.config.mjs",
+        "--testNamePattern",
+        "^(?:v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） desktop-continuous fork 回滚后的独立会话可通过真实协议冷订阅|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） web-remote-replayable fork 回滚后的独立会话可通过真实协议冷订阅|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） cold rename/delete persist before acknowledgement and duplicate delete does not resume again|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: desktop-continuous 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: web-remote-replayable 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: 无对应 Registry 模型仍可冷读内容，容量未知而非 20 万|projection 16MiB fault 与恢复 oversize model event 原子拒绝并只终止一次，TurnError 与 cold hydrate 均保持可传输)$",
+        "--reporter=json",
+        "--outputFile",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/bootstrap-dist-head.json"
+      ],
+      "cwd": "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap",
+      "startUtc": "2026-11-29T10:00:20.270Z",
+      "endUtc": "2026-11-29T10:01:02.889Z",
+      "elapsedMs": 42617.776999999995,
+      "code": 1,
+      "signal": null
+    },
+    "currentDistTiming": {
+      "executable": "C:\\Users\\dds\\AppData\\Local\\Author Software\\nvm\\installs\\v24.22.1\\node.exe",
+      "args": [
+        "D:\\code\\ai\\ZCode\\apps\\zcode-cli\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/v4-cold-resume.test.ts",
+        "tests/v4-gateway.test.ts",
+        "--config",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/bootstrap-dist-current.config.mjs",
+        "--testNamePattern",
+        "^(?:v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） desktop-continuous fork 回滚后的独立会话可通过真实协议冷订阅|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） web-remote-replayable fork 回滚后的独立会话可通过真实协议冷订阅|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） cold rename/delete persist before acknowledgement and duplicate delete does not resume again|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: desktop-continuous 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: web-remote-replayable 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） Todo123: 无对应 Registry 模型仍可冷读内容，容量未知而非 20 万|projection 16MiB fault 与恢复 oversize model event 原子拒绝并只终止一次，TurnError 与 cold hydrate 均保持可传输)$",
+        "--reporter=json",
+        "--outputFile",
+        "C:/Users/dds/AppData/Local/Temp/zcode-core14-head-baseline-CD676y/bootstrap-dist-current.json"
+      ],
+      "cwd": "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap",
+      "startUtc": "2026-11-29T10:01:02.896Z",
+      "endUtc": "2026-11-29T10:01:58.617Z",
+      "elapsedMs": 55720.8696,
+      "code": 1,
+      "signal": null
+    },
+    "cases": [
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） desktop-continuous fork 回滚后的独立会话可通过真实协议冷订阅",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 4314.2192,
+        "currentDistDurationMs": 5039.590499999998,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1496:68",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） web-remote-replayable fork 回滚后的独立会话可通过真实协议冷订阅",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 4071.558499999999,
+        "currentDistDurationMs": 3920.183799999999,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1496:68",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） cold rename/delete persist before acknowledgement and duplicate delete does not resume again",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 3782.056499999999,
+        "currentDistDurationMs": 4299.1896000000015,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1532:3",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: desktop-continuous 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 3842.1948000000048,
+        "currentDistDurationMs": 3855.4613000000027,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1649:68",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: web-remote-replayable 缺档位旧选择仍按 Registry 展示 1M，执行选择不被补齐",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 3781.5783999999985,
+        "currentDistDurationMs": 3772.3842000000004,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1649:68",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） Todo123: 无对应 Registry 模型仍可冷读内容，容量未知而非 20 万",
+        "originalStatus": "failed",
+        "headStatus": "passed",
+        "currentDistStatus": "passed",
+        "headDurationMs": 3816.917500000003,
+        "currentDistDurationMs": 2548.1982999999964,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:1692:3",
+        "headFrame": null,
+        "currentFrame": null,
+        "sameHeadCurrentFailureMessages": true
+      },
+      {
+        "fullName": "projection 16MiB fault 与恢复 oversize model event 原子拒绝并只终止一次，TurnError 与 cold hydrate 均保持可传输",
+        "originalStatus": "failed",
+        "headStatus": "failed",
+        "currentDistStatus": "failed",
+        "headDurationMs": 5274.5627,
+        "currentDistDurationMs": 5661.127399999998,
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-gateway.test.ts:3301:3",
+        "headFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-gateway.test.ts:3302:3",
+        "currentFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-gateway.test.ts:3302:3",
+        "sameHeadCurrentFailureMessages": true
+      }
+    ],
+    "integrity": {
+      "headBefore": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+      "headAfter": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+      "hashesBefore": {
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js": "8ab567b281a93541d69dcc967910fb8dfc1bfb15892f3c9405718d8e4d38e5b4",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js": "d748241f0beed098310ba35d69717b47598f5a126fc9c2f4423d41939c31d9af",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts": "7cd8b4463185b0755bd0627da1988bf4e99e3ae738bc5e6e1752c81cee1782d1",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-gateway.test.ts": "bf9332e79d7c9a5e464323802b124a39df1b482fc99df884ff9f4a852e246b98",
+        "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json": "7d1a13e287fd570f2f7496b5bb2380679b614bb304672c5b98881f4e31d08772"
+      },
+      "hashesAfter": {
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js": "8ab567b281a93541d69dcc967910fb8dfc1bfb15892f3c9405718d8e4d38e5b4",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js": "d748241f0beed098310ba35d69717b47598f5a126fc9c2f4423d41939c31d9af",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts": "7cd8b4463185b0755bd0627da1988bf4e99e3ae738bc5e6e1752c81cee1782d1",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-gateway.test.ts": "bf9332e79d7c9a5e464323802b124a39df1b482fc99df884ff9f4a852e246b98",
+        "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json": "7d1a13e287fd570f2f7496b5bb2380679b614bb304672c5b98881f4e31d08772"
+      },
+      "protectedFilesUnchanged": true,
+      "statusUnchanged": true,
+      "diffBeforeSha256": "ccf3e7116a8c0342a47f45504ee3e2aed2f8377cf79df092463e4cddb5c858e9",
+      "diffAfterSha256": "ccf3e7116a8c0342a47f45504ee3e2aed2f8377cf79df092463e4cddb5c858e9",
+      "trackedDiffUnchanged": true,
+      "originalReportUnchanged": true,
+      "endUtc": "2026-11-29T10:02:00.332Z"
+    }
+  },
+  "evidenceHashes": [
+    {
+      "file": "core-head-comparison.json",
+      "sha256": "c816becd0563182b1f718b49f50286ca06e5695e0e7bd1b4d0755c7a59f9e5f4"
+    },
+    {
+      "file": "core-integrity.json",
+      "sha256": "667b46a34fd0a284081754c86c1c66b896c75f63cd3319a803445e1d84a0fb18"
+    },
+    {
+      "file": "bootstrap-paired-evidence.json",
+      "sha256": "83d68f516bc85ae0d3503fba3c3d0ed8aa15c83c042094171aea8c44cfaa37b1"
+    },
+    {
+      "file": "bootstrap-integrity.json",
+      "sha256": "38a4f700b27947d01b09c9de9ebd2f1e69ab38257d75dff7796a7b30449c1a89"
+    },
+    {
+      "file": "C:/Users/dds/AppData/Local/Temp/zcode-bootstrap-new5-head-fresh-HfKOPU/new5-paired-evidence.json",
+      "sha256": "85a556fc7952c75be50527170948299afea61d97ed91dab18b3c9d0527638612"
+    }
+  ],
+  "bootstrapNewFiveFreshDist": {
+    "defaultTimeoutUnchanged": true,
+    "originalSevenExcluded": true,
+    "currentFingerprint": [
+      {
+        "src": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts",
+        "dist": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js",
+        "freshDistSha256": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b",
+        "expectedCurrentEmitSha256": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b",
+        "sourceSha256": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25"
+      },
+      {
+        "src": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts",
+        "dist": "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js",
+        "freshDistSha256": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927",
+        "expectedCurrentEmitSha256": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927",
+        "sourceSha256": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e"
+      }
+    ],
+    "headTiming": {
+      "executable": "C:\\Users\\dds\\AppData\\Local\\Author Software\\nvm\\installs\\v24.22.1\\node.exe",
+      "args": [
+        "D:\\code\\ai\\ZCode\\apps\\zcode-cli\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/v4-cold-resume.test.ts",
+        "--config",
+        "C:/Users/dds/AppData/Local/Temp/zcode-bootstrap-new5-head-fresh-HfKOPU/bootstrap-dist-head.config.mjs",
+        "--testNamePattern",
+        "^(?:v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：优先从 Agent durable selection 恢复 task-local thought|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：旧 fork 消息缺档位时不借用相邻消息的档位|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） desktop-continuous 冷恢复后同步追加消息模式不刷新活动时间|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） web-remote-replayable 冷恢复后同步追加消息模式不刷新活动时间|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：旧 transcript 无档位时留空，不读取 task-index 提示)$",
+        "--reporter=json",
+        "--outputFile",
+        "C:/Users/dds/AppData/Local/Temp/zcode-bootstrap-new5-head-fresh-HfKOPU/bootstrap-dist-head.json"
+      ],
+      "cwd": "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap",
+      "startUtc": "2026-11-29T10:11:39.930Z",
+      "endUtc": "2026-11-29T10:12:03.245Z",
+      "elapsedMs": 23315.2525,
+      "code": 0,
+      "signal": null
+    },
+    "currentFreshDistTiming": {
+      "executable": "C:\\Users\\dds\\AppData\\Local\\Author Software\\nvm\\installs\\v24.22.1\\node.exe",
+      "args": [
+        "D:\\code\\ai\\ZCode\\apps\\zcode-cli\\node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/v4-cold-resume.test.ts",
+        "--config",
+        "C:/Users/dds/AppData/Local/Temp/zcode-bootstrap-new5-head-fresh-HfKOPU/bootstrap-dist-current.config.mjs",
+        "--testNamePattern",
+        "^(?:v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：优先从 Agent durable selection 恢复 task-local thought|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：旧 fork 消息缺档位时不借用相邻消息的档位|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） desktop-continuous 冷恢复后同步追加消息模式不刷新活动时间|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） web-remote-replayable 冷恢复后同步追加消息模式不刷新活动时间|v4 冷恢复（集成：真 sqlite \\+ server \\+ binder） 重启后冷订阅：旧 transcript 无档位时留空，不读取 task-index 提示)$",
+        "--reporter=json",
+        "--outputFile",
+        "C:/Users/dds/AppData/Local/Temp/zcode-bootstrap-new5-head-fresh-HfKOPU/bootstrap-dist-current.json"
+      ],
+      "cwd": "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap",
+      "startUtc": "2026-11-29T10:12:03.251Z",
+      "endUtc": "2026-11-29T10:12:28.665Z",
+      "elapsedMs": 25414.335700000003,
+      "code": 0,
+      "signal": null
+    },
+    "headExecuted": 5,
+    "currentExecuted": 5,
+    "headAllSourcesObserved": true,
+    "currentAllSourcesObserved": true,
+    "entries": [
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：优先从 Agent durable selection 恢复 task-local thought",
+        "originalStatus": "failed",
+        "originalFirstFailure": "Error: STACK_TRACE_ERROR",
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:3508:3",
+        "originalHasEBUSY": true,
+        "headStatus": "passed",
+        "headDurationMs": 2105.2757,
+        "headHasEBUSY": false,
+        "currentFreshDistStatus": "passed",
+        "currentFreshDistDurationMs": 2527.7523,
+        "currentFreshDistHasEBUSY": false,
+        "conclusion": "Fresh-build batch failure did not reproduce in either isolated run; environment/batch differences remain unattributed."
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：旧 fork 消息缺档位时不借用相邻消息的档位",
+        "originalStatus": "failed",
+        "originalFirstFailure": "Error: STACK_TRACE_ERROR",
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:3552:3",
+        "originalHasEBUSY": true,
+        "headStatus": "passed",
+        "headDurationMs": 2112.015800000001,
+        "headHasEBUSY": false,
+        "currentFreshDistStatus": "passed",
+        "currentFreshDistDurationMs": 2086.8127999999997,
+        "currentFreshDistHasEBUSY": false,
+        "conclusion": "Fresh-build batch failure did not reproduce in either isolated run; environment/batch differences remain unattributed."
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） desktop-continuous 冷恢复后同步追加消息模式不刷新活动时间",
+        "originalStatus": "failed",
+        "originalFirstFailure": "Error: STACK_TRACE_ERROR",
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:3734:68",
+        "originalHasEBUSY": true,
+        "headStatus": "passed",
+        "headDurationMs": 2412.3890999999985,
+        "headHasEBUSY": false,
+        "currentFreshDistStatus": "passed",
+        "currentFreshDistDurationMs": 2200.0468999999975,
+        "currentFreshDistHasEBUSY": false,
+        "conclusion": "Fresh-build batch failure did not reproduce in either isolated run; environment/batch differences remain unattributed."
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） web-remote-replayable 冷恢复后同步追加消息模式不刷新活动时间",
+        "originalStatus": "failed",
+        "originalFirstFailure": "Error: STACK_TRACE_ERROR",
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:3734:68",
+        "originalHasEBUSY": true,
+        "headStatus": "passed",
+        "headDurationMs": 2027.188900000001,
+        "headHasEBUSY": false,
+        "currentFreshDistStatus": "passed",
+        "currentFreshDistDurationMs": 2282.8796,
+        "currentFreshDistHasEBUSY": false,
+        "conclusion": "Fresh-build batch failure did not reproduce in either isolated run; environment/batch differences remain unattributed."
+      },
+      {
+        "fullName": "v4 冷恢复（集成：真 sqlite + server + binder） 重启后冷订阅：旧 transcript 无档位时留空，不读取 task-index 提示",
+        "originalStatus": "failed",
+        "originalFirstFailure": "Error: STACK_TRACE_ERROR",
+        "originalFrame": "at D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts:3820:3",
+        "originalHasEBUSY": true,
+        "headStatus": "passed",
+        "headDurationMs": 2110.931199999999,
+        "headHasEBUSY": false,
+        "currentFreshDistStatus": "passed",
+        "currentFreshDistDurationMs": 2286.8027,
+        "currentFreshDistHasEBUSY": false,
+        "conclusion": "Fresh-build batch failure did not reproduce in either isolated run; environment/batch differences remain unattributed."
+      }
+    ],
+    "integrity": {
+      "headBefore": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+      "headAfter": "cc0fcc7f30118dc296c8c19171c8cde342ab9f78",
+      "hashesBefore": {
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts": "7cd8b4463185b0755bd0627da1988bf4e99e3ae738bc5e6e1752c81cee1782d1",
+        "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-fresh-build-regressions.json": "21e51ccf8571a0607094b0b901f3edbae456a56911af97d8f89801b3f8fdcf57",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json": "7d1a13e287fd570f2f7496b5bb2380679b614bb304672c5b98881f4e31d08772"
+      },
+      "hashesAfter": {
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/tool/executor/call-runner.ts": "1c90f693960e44dd5d6ffc5ca6b3dafc47037dbbed5bf33a1eaf31bf9e604d25",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/src/runtime/helpers/compact.ts": "ba377f1c2e4280812269e77508aeb1d5ef9a535d800156054df73b7cc0fcc99e",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/tool/executor/call-runner.js": "77672c1868493a743d83e3716e217431659c0692eb741244332fa05bdbe73d0b",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/core/dist/runtime/helpers/compact.js": "94494c01258dab38dc43d9f804dde38d9f47580486fe4de5686d83a570398927",
+        "D:/code/ai/ZCode/apps/zcode-cli/packages/bootstrap/tests/v4-cold-resume.test.ts": "7cd8b4463185b0755bd0627da1988bf4e99e3ae738bc5e6e1752c81cee1782d1",
+        "D:/code/ai/ZCode/apps/zcode-cli/vitest.config.ts": "9fcd4d428465847ae626f489280af10c96ac65b4f53e22455ff2869e8a6b5cb4",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-fresh-build-regressions.json": "21e51ccf8571a0607094b0b901f3edbae456a56911af97d8f89801b3f8fdcf57",
+        "C:/Users/dds/AppData/Local/Temp/zcode-benchmark-20261129-1620/optimization-verification/bootstrap-regressions.json": "7d1a13e287fd570f2f7496b5bb2380679b614bb304672c5b98881f4e31d08772"
+      },
+      "protectedFilesUnchanged": true,
+      "statusUnchanged": true,
+      "diffBeforeSha256": "ccf3e7116a8c0342a47f45504ee3e2aed2f8377cf79df092463e4cddb5c858e9",
+      "diffAfterSha256": "ccf3e7116a8c0342a47f45504ee3e2aed2f8377cf79df092463e4cddb5c858e9",
+      "trackedDiffUnchanged": true,
+      "originalReportUnchanged": true,
+      "endUtc": "2026-11-29T10:12:28.847Z"
+    }
+  }
+}
