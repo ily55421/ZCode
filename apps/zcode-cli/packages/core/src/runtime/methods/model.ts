@@ -124,6 +124,9 @@ export async function runModelTextRequest(
       actorKind: this.agentTelemetry.actorKind,
       operation: "agent_step" as const,
       operationId: projectedOptions.traceContext.spanId,
+      ...(projectedOptions.traceContext.logicalCallId
+        ? { logicalCallId: projectedOptions.traceContext.logicalCallId }
+        : {}),
       ...(projectedOptions.streamRecovery
         ? {
             callCause: "recovery" as const,
@@ -174,6 +177,7 @@ export async function runModelTextRequest(
   });
 
   if (!this.shouldStreamModelText()) {
+    projectedOptions.onModelInvocation?.();
     const result = await runWithModelInvocationContext(modelInvocationContext, () =>
       model.generateText(modelRequest),
     );
@@ -287,6 +291,7 @@ export async function runModelTextRequest(
     }
   };
 
+  projectedOptions.onModelInvocation?.();
   const modelStream = runWithModelInvocationContext(modelInvocationContext, () =>
     model.streamText(modelRequest),
   );

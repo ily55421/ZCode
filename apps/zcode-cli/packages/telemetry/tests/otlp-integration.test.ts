@@ -41,6 +41,13 @@ describe("ARMS-compatible OTLP/HTTP V4", () => {
       metricEndpoint: `http://127.0.0.1:${address.port}/v1/metrics`,
       // 集成测试需要稳定拿到完整 Trace；生产默认采样率由独立配置测试覆盖。
       traceSampleRatio: 1,
+      runtimeIdentity: {
+        runtimeInstanceId: "cli-instance-1",
+        runtimeVersion: "4.0.2",
+        buildCommitId: "b".repeat(40),
+        bundleSha256: "c".repeat(64),
+        telemetrySchemaVersion: 6,
+      },
       resource: {
         buildCommitId: "abcdef1234567",
         cliVersion: "0.16.1",
@@ -142,7 +149,11 @@ describe("ARMS-compatible OTLP/HTTP V4", () => {
     );
     expect(attributes).toMatchObject({
       "service.name": "zcode-cli-agent",
-      "service.version": "0.16.1",
+      "service.version": "4.0.2",
+      "service.instance.id": "cli-instance-1",
+      "zcode.build.commit_id": "abcdef1234567",
+      "zcode.cli.build.commit_id": "b".repeat(40),
+      "zcode.cli.bundle.sha256": "c".repeat(64),
       "zcode.device.installation_id": "installation-1",
       "zcode.product.version": "3.6.1",
       "zcode.telemetry.schema_owner": "cli",
@@ -173,12 +184,13 @@ describe("ARMS-compatible OTLP/HTTP V4", () => {
     );
     expect(metricResourceAttributes).toMatchObject({
       "service.name": "zcode-cli-agent",
-      "service.version": "0.16.1",
+      "service.version": "4.0.2",
       "zcode.product.version": "3.6.1",
       "zcode.telemetry.schema_version": 6,
     });
     expect(metricResourceAttributes["zcode.device.installation_id"]).toBeUndefined();
     expect(metricResourceAttributes["service.instance.id"]).toBeUndefined();
+    expect(metricResourceAttributes["zcode.cli.bundle.sha256"]).toBeUndefined();
     const metricNames = decodedMetrics.resourceMetrics
       .flatMap((item) => item.scopeMetrics)
       .flatMap((item) => item.metrics)

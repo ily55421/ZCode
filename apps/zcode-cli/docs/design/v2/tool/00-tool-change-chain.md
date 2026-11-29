@@ -48,6 +48,14 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
   `PostToolUseFailure:<ToolName> hook additional context:`。tool_result 字节、`is_error`、`ToolCallResult` 事件和 UI 不变
   （hooks.md「失败的定义」）。
 
+## 第二阶段受限调度实验（2026-11-29）
+
+链路：既有 toolConcurrency 配置（scheduling 默认 batch）→ scheduler 原分组与显式安全区段 → executor 在 readyQueue 实验下有界补槽 → 仅真实派发 ID 的 batch_start → 既有权限 / timeout / 取消 / handler / 终态 → 原顺序结果与完整结算。只消除已证明安全区段中的容量屏障；写入、依赖层、审批、Hook、turn-control 与未知能力保持批次屏障。readyQueue 的 abort / stop 关闭后续派发并等待在途调用，未启动调用结算一次；默认 / 显式 batch 保留原派发及断流恢复落盘边界，取消后仍不运行 handler；desktop continuous 与 mobile replayable 继续同源持久事实。不改工具 schema、权限判定、默认并发度、owner/lease、模型可见结果或 V4/UI 协议。配置与回滚、受控基准及验收见 [第二阶段规格](efficiency-optimization-plan.md#81-第二阶段受限-ready-queue-实验2026-11-29)。
+
+## 首批统计质量与跨阶段关联（2026-11-29）
+
+链路：provider 实际 attempt → core step/logical call → 流中或流后工具 → 既有 executor 终态 → runtime 结算 → 下一轮准备。沿既有事件与日志携带真实关联 ID；不改工具 schema、权限、并发上限、调度分组、模型可见结果或 V4/UI 行为。回合错误汇总覆盖持久化终态、按 toolCallId 去重；结果不伪造首输出或覆盖审批；结算与准备耗时单独测量，不重定义旧 duration。构建身份通过既有构建/启动边界提供，缺失事实留空。规格与失败/取消/重放验收见 [Usage Observability](../usage-observability.md#first-batch-data-quality-and-correlation-2026-11-29)。
+
 ## 完全访问自动批准计划（2026-11-28）
 
 `EnterPlanMode` 仍免确认进入独立 Plan 状态；`ExitPlanMode` 在 Plan 已开启且当前基础权限为 `yolo` 时，由 permission policy 直接 allow，不创建 permission broker / user-input 交互。兼容旧 `mode=plan, prePlanMode=yolo`；显式 `planEnabled=false` 仍优先拒绝退出。其他权限模式继续审批，其他交互工具、alwaysAsk 与 Plan 写入限制不变。不新增权限枚举、配置、UI 状态所有者或协议字段。

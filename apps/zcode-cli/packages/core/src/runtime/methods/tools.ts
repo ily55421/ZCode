@@ -71,6 +71,7 @@ export async function executeTools(
     name: tc.name,
     input: tc.input,
     modelCallWrapper: tc.modelCallWrapper,
+    traceContext: options?.toolTraceContexts?.get(tc.id),
   }));
   const traceContext = options?.traceContext ?? getCurrentTraceContext() ?? this.rootTraceContext;
   const events: SessionEvent[] = [];
@@ -91,6 +92,8 @@ export async function executeTools(
     model: options?.model,
     toolSearch: options?.toolSearch,
     responseId: options?.responseId,
+    scheduling: this.config.toolConcurrency?.scheduling,
+    maxConcurrency: this.config.toolConcurrency?.maxConcurrency,
   });
   let results: ToolExecutionResult[] = [];
 

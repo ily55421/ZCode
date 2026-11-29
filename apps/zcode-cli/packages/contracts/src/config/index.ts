@@ -67,6 +67,7 @@ export const ConfigKey = {
 
   // Tool Concurrency
   ToolConcurrencyMax: "toolConcurrency.maxConcurrency",
+  ToolConcurrencyScheduling: "toolConcurrency.scheduling",
 
   // Model anomaly guards
   ModelAnomalyGuard: "modelAnomalyGuard",
@@ -138,17 +139,19 @@ export type ConfigValue<K extends ConfigKey> = K extends "modelStream.idleTimeou
                                       ? "debug" | "info" | "warn" | "error"
                                       : K extends "logging.format"
                                         ? "text" | "json"
-                                        : K extends "toolConcurrency.maxConcurrency"
-                                          ? number
-                                          : K extends "modelAnomalyGuard"
-                                            ? ModelAnomalyGuardConfig
-                                            : K extends "hooks"
-                                              ? HooksRuntimeConfig
-                                              : K extends "ui.locale"
-                                                ? UiLocale
-                                                : K extends "ui.theme"
-                                                  ? UiThemePreference
-                                                  : unknown;
+                                        : K extends "toolConcurrency.scheduling"
+                                          ? "batch" | "readyQueue"
+                                          : K extends "toolConcurrency.maxConcurrency"
+                                            ? number
+                                            : K extends "modelAnomalyGuard"
+                                              ? ModelAnomalyGuardConfig
+                                              : K extends "hooks"
+                                                ? HooksRuntimeConfig
+                                                : K extends "ui.locale"
+                                                  ? UiLocale
+                                                  : K extends "ui.theme"
+                                                    ? UiThemePreference
+                                                    : unknown;
 
 // ============================================================
 // Config Scope
@@ -341,6 +344,7 @@ export const DefaultRuntimeConfig: RuntimeConfig = {
   },
   toolConcurrency: {
     maxConcurrency: 10,
+    scheduling: "batch",
   },
   modelAnomalyGuard: {
     maxBudgetWarningsPerTurn: 3,
@@ -364,6 +368,8 @@ export const DefaultRuntimeConfig: RuntimeConfig = {
 
 export interface ToolConcurrencyConfig {
   maxConcurrency: number;
+  /** 实验只改变显式安全区段中的补槽；缺省保持既有批次屏障。 */
+  scheduling?: "batch" | "readyQueue";
 }
 
 export interface ModelAnomalyGuardConfig {

@@ -596,6 +596,23 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
     return 1;
   }
 
+  const invocationCommand = commandName(parsed.positionals);
+  const startsAgent =
+    typeof parsed.values.prompt === "string" ||
+    targetRequest !== undefined ||
+    invocationCommand === "tui" ||
+    invocationCommand === "app-server" ||
+    invocationCommand === "agent-server";
+  if (
+    startsAgent &&
+    parsed.values["prepare-storage"] !== true &&
+    !deps.createZCodeApp &&
+    !deps.runZCodeProtocolAgent
+  ) {
+    // 诊断身份先于首条启动日志准备；纯命令和存储迁移不加载 Agent bootstrap。
+    await (await loadBootstrapModule()).prepareZCodeRuntimeIdentity(env);
+  }
+
   const commandDeps: RunDependencies = {
     ...deps,
     cwd: () => workingDirectory,

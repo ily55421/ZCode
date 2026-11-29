@@ -108,6 +108,82 @@ All writes must use trace/session/turn identifiers already present in the runtim
 Statistics rows must not store full prompts, full tool input/output, secrets, tokens, cookies, or
 private file contents.
 
+## First-batch data quality and correlation (2026-11-29)
+
+Status: implemented and verified with targeted regressions and direct package gates; aggregate
+CLI typecheck and full formatting blockers are recorded in
+[the execution log](tool/efficiency-optimization-execution-log.md). Historical rows are not
+rewritten and no SQLite schema migration is introduced in this batch.
+
+### Facts and owners
+
+- Runtime remains the lifecycle owner; `appendEvent` is the accepted event path. Turn tool-error
+  counts must include executor terminal events even though those events do not all enter the
+  model loop's local event array. Count distinct tool-call IDs per turn, including streamed,
+  cancelled and early rejected calls; duplicate delivery must not double count. Handler output
+  failures keep their existing completed/result semantics in this batch.
+- `first_output_at` means an observed non-empty progress output, never a completion fallback.
+  Without an observation, both first-output fields stay null. SQLite owns the merged fact:
+  earliest observed output and earliest start determine the paired duration, including delayed
+  or repeated events. Completion must not overwrite either with a different boundary.
+- Permission events own approval facts. Result settlement does not assert `none`. Unknown stays
+  null; requested/allowed/denied cannot be erased by a later scheduled/result upsert. This batch
+  does not repair historical approval or first-output facts from incomplete evidence.
+
+### Cross-stage association and timing
+
+Reuse the real model-step identity, assign one logical call per core request, and reuse the
+adapter's physical `requestId` for each provider attempt. Propagate structured `stepId`,
+`logicalCallId`, `requestId`, `toolCallId` and `batchId` through the existing request, generated
+calls, executor summaries and settlement summaries. A retry has a new physical request ID;
+streamed tools retain the attempt that generated them. An unavailable association is omitted,
+never inferred from timestamps or an unrelated trace. These high-cardinality IDs are log/trace
+fields, never metric labels. Existing SQLite columns and public tool input/output remain intact.
+
+Runtime measures `toolResultsSettlementMs` around the existing complete settlement operation
+(including usage, media, part, checkpoint, recovery anchor and batch attachments). It emits one
+compact batch summary with completed/error/cancelled outcome; partial failure must not be
+reported as successful persistence. `nextRequestPreparationMs` measures the actual next loop
+preparation before model invocation, separately from provider time, after settlement has finished.
+Process-local durations use a monotonic clock. Existing `durationMs`, `handlerMs`, executor
+`totalMs`, result publication and terminal-duration semantics do not change.
+
+```mermaid
+sequenceDiagram
+  participant R as Runtime (step/logical call owner)
+  participant P as Provider adapter (physical request owner)
+  participant E as Existing executor
+  participant S as Existing settlement / SQLite
+  R->>R: Prepare request (monotonic duration)
+  R->>P: stepId + logicalCallId
+  P-->>R: attempt requestId + generated toolCallId
+  R->>E: inherited association + batchId
+  E->>R: accepted lifecycle / terminal events
+  R->>S: settle results and required recovery facts
+  S-->>R: settlement completed
+  R->>R: batch summary; prepare next request
+```
+
+Desktop continuous delivery and mobile replayable delivery still consume the same persisted
+session facts. Diagnostic summaries introduce no queue, replay owner, permission decision or
+new scheduling policy; cancellation and stale-run checks remain at existing boundaries.
+
+### Build identity and regression acceptance
+
+Record runtime instance ID, runtime version, build commit, bundle hash and telemetry schema
+version at startup and make the same identity available to terminal diagnostics. Build facts
+come from the existing build/bootstrap adapter; unavailable commit/hash stay null. Do not hash
+source or run Git on each tool invocation, and do not label the source checkout's HEAD as the
+identity of an installed bundle. No command, arguments, file contents or output is added to logs.
+
+Regression evidence must cover: real executor failure -> non-zero turn tool errors; duplicate
+and streamed terminal handling; no-output and progress/completion/replay first-output coherence;
+approval preservation; distinct attempts with one logical call; streamed and post-stream tool
+association; settlement/preparation boundaries and failure/cancellation outcomes; exact or null
+build identity. Run affected CLI package tests, root typecheck/lint and architecture checks.
+Performance p50/p95 and fixed real-provider task comparisons remain unmeasured until a controlled
+before/after sample is collected; passing code tests is not a speedup claim.
+
 ## `/usage` Query Shape
 
 Daily model usage:

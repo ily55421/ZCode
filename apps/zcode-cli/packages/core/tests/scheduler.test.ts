@@ -50,6 +50,46 @@ describe("ToolScheduler", () => {
       expect(schedule.parallelGroups).toHaveLength(1);
     });
 
+    it("marks only contiguous explicitly safe original groups as ready-queue runs", () => {
+      const schedule = new ToolScheduler({ maxConcurrency: 1 }).schedule([
+        {
+          toolCallId: "safe_1" as ToolCallId,
+          dependsOn: [],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none",
+        },
+        {
+          toolCallId: "safe_2" as ToolCallId,
+          dependsOn: [],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none",
+        },
+        {
+          toolCallId: "unmarked" as ToolCallId,
+          dependsOn: [],
+        },
+        {
+          toolCallId: "safe_3" as ToolCallId,
+          dependsOn: [],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none",
+        },
+      ]);
+
+      expect(schedule.parallelGroups).toEqual([["safe_1"], ["safe_2"], ["unmarked"], ["safe_3"]]);
+      expect(schedule.executionOrder).toEqual(["safe_1", "safe_2", "unmarked", "safe_3"]);
+      expect(schedule.safeRunDescriptors).toEqual([
+        { startGroupIndex: 0, endGroupIndex: 1, toolCallIds: ["safe_1", "safe_2"] },
+        { startGroupIndex: 3, endGroupIndex: 3, toolCallIds: ["safe_3"] },
+      ]);
+    });
+
     it("should serialize side-effecting tools between safe batches", () => {
       const tools: ToolDependency[] = [
         {
@@ -85,6 +125,61 @@ describe("ToolScheduler", () => {
 
       expect(schedule.parallelGroups).toEqual([["tool_read_1"], ["tool_write"], ["tool_read_2"]]);
       expect(schedule.items.map((item) => item.canRunParallel)).toEqual([true, false, true]);
+      expect(schedule.safeRunDescriptors).toEqual([
+        { startGroupIndex: 0, endGroupIndex: 0, toolCallIds: ["tool_read_1"] },
+        { startGroupIndex: 2, endGroupIndex: 2, toolCallIds: ["tool_read_2"] },
+      ]);
+    });
+
+    it("keeps dependent safe calls in separate ready-queue runs", () => {
+      const schedule = scheduler.schedule([
+        {
+          toolCallId: "parent" as ToolCallId,
+          dependsOn: [],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none",
+        },
+        {
+          toolCallId: "child" as ToolCallId,
+          dependsOn: ["parent" as ToolCallId],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none",
+        },
+      ]);
+
+      expect(schedule.parallelGroups).toEqual([["parent"], ["child"]]);
+      expect(schedule.safeRunDescriptors).toEqual([
+        { startGroupIndex: 0, endGroupIndex: 0, toolCallIds: ["parent"] },
+        { startGroupIndex: 1, endGroupIndex: 1, toolCallIds: ["child"] },
+      ]);
+    });
+
+    it("keeps reverse-declared transitive dependencies in separate ready-queue runs", () => {
+      const ids = ["grandchild", "child", "parent"] as ToolCallId[];
+      const schedule = scheduler.schedule(
+        ids.map((toolCallId, index) => ({
+          toolCallId,
+          dependsOn: ids.slice(index + 1, index + 2),
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none" as const,
+        })),
+      );
+
+      const orderedIds = [...ids].reverse();
+      expect(schedule.parallelGroups).toEqual(orderedIds.map((id) => [id]));
+      expect(schedule.safeRunDescriptors).toEqual(
+        orderedIds.map((id, index) => ({
+          startGroupIndex: index,
+          endGroupIndex: index,
+          toolCallIds: [id],
+        })),
+      );
     });
 
     it("uses subagent metadata to decide whether Agent and Task can run in parallel", () => {

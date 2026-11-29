@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   SessionEventType,
   createSessionId,
+  getCurrentModelInvocationContext,
+  type ModelNetworkStatusEvent,
+  type TraceContext,
   type MessagePart,
   type ModelInputMessage,
   type ModelRequest,
@@ -41,6 +44,8 @@ function createFixture(
     earlyWriteFailure?: "pending" | "running" | false;
     delayEarlySchedule?: boolean;
     recordReadSnapshot?: boolean;
+    physicalAttempts?: boolean;
+    scheduling?: "batch" | "readyQueue";
   } = {},
 ) {
   const sessionId = createSessionId("streaming-part-identity");
@@ -52,12 +57,15 @@ function createFixture(
   };
   const writes: ToolPart[] = [];
   const requests: ModelRequest[] = [];
+  const invocations: ReturnType<typeof getCurrentModelInvocationContext>[] = [];
+  const producerTraces: TraceContext[] = [];
   const earlyFailure = Promise.withResolvers<void>();
   const scheduleStarted = Promise.withResolvers<void>();
   const releaseSchedule = Promise.withResolvers<void>();
   const lateExecutionSettled = Promise.withResolvers<void>();
   const registry = createToolRegistry();
   const handler = vi.fn(async (_input: unknown, context: ToolExecutionContext) => {
+    if (context.traceContext) producerTraces.push(context.traceContext);
     if (options.outcome === "tool-error") throw new Error(READ_ERROR);
     if (options.recordReadSnapshot) {
       context.recordReadFileStateMetadata?.({
@@ -129,11 +137,19 @@ function createFixture(
     },
     handler,
   });
+  if (options.physicalAttempts) {
+    const entry = registry.get("StreamRead")!;
+    registry.register({
+      ...entry,
+      metadata: { ...entry.metadata, name: "StreamReadLate", readOnly: false },
+    });
+  }
   const runtime = createTestAgentRuntime(
     sessionId,
     {
       mode: "yolo",
       toolSearch: { mode: options.wrapped ? "local" : "off" },
+      toolConcurrency: options.scheduling ? { scheduling: options.scheduling } : undefined,
       modelStreaming: "on",
       titleGeneration: { enabled: false },
     },
@@ -144,7 +160,24 @@ function createFixture(
       modelFactory: createTestModelFactory({
         async *streamText(request) {
           requests.push(request);
+          const invocation = getCurrentModelInvocationContext();
+          invocations.push(invocation);
+          const publishAttempt = async (requestId: string, attempt: number) => {
+            if (!options.physicalAttempts || !invocation?.traceContext) return;
+            await invocation.statusSink?.publish({
+              ...invocation.traceContext,
+              timestamp: new Date().toISOString(),
+              type: "model_request_started",
+              requestId,
+              providerId: "test" as ModelNetworkStatusEvent["providerId"],
+              modelId: "test" as ModelNetworkStatusEvent["modelId"],
+              transport: "sse",
+              attempt,
+              maxAttempts: 2,
+            });
+          };
           if (requests.length === 1) {
+            await publishAttempt("physical-one", 1);
             yield {
               type: "tool_call",
               toolCall: options.wrapped
@@ -155,6 +188,13 @@ function createFixture(
                   }
                 : { id: CALL_ID, name: "StreamRead", input: {} },
             };
+            if (options.physicalAttempts) {
+              await publishAttempt("physical-two", 2);
+              yield {
+                type: "tool_call",
+                toolCall: { id: "post-stream", name: "StreamReadLate", input: {} },
+              };
+            }
             if (options.delayEarlySchedule) await scheduleStarted.promise;
             else if (options.earlyWriteFailure !== false) await earlyFailure.promise;
             if (options.streamFailure) throw new Error("Model request timed out.");
@@ -202,6 +242,8 @@ function createFixture(
     hydrate,
     releaseSchedule,
     lateExecutionSettled,
+    producerTraces,
+    invocations,
   };
 }
 
@@ -220,6 +262,28 @@ function expectSingleRead(
 }
 
 describe("streaming tool attempt history", () => {
+  it("keeps physical producer attempts distinct within one logical call for streamed and poststream tools", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false, physicalAttempts: true });
+    await fixture.runtime.executeTurn("read files");
+    expect(fixture.producerTraces).toHaveLength(2);
+    const [early, late] = fixture.producerTraces;
+    expect(early).toMatchObject({
+      stepId: expect.any(String),
+      logicalCallId: expect.any(String),
+      requestId: "physical-one",
+      batchId: expect.any(String),
+    });
+    expect(late).toMatchObject({
+      stepId: early!.stepId,
+      logicalCallId: early!.logicalCallId,
+      requestId: "physical-two",
+      batchId: early!.batchId,
+    });
+    expect(fixture.invocations[0]?.modelCall?.logicalCallId).toBe(early!.logicalCallId);
+    expect(fixture.invocations[0]?.traceContext?.stepId).toBe(early!.stepId);
+    expect(fixture.invocations[1]?.modelCall?.logicalCallId).not.toBe(early!.logicalCallId);
+  });
+
   it.each([
     { outcome: "success", status: "completed", isError: false, content: READ_OUTPUT, calls: 1 },
     { outcome: "tool-error", status: "error", isError: true, content: READ_ERROR, calls: 1 },
@@ -336,25 +400,34 @@ describe("streaming tool attempt history", () => {
     expectSingleRead(await fixture.hydrate(), true, "Side effects may be unknown");
   });
 
-  it("selects synthetic recovery even after a late update to the earlier part", async () => {
-    const fixture = createFixture({
-      earlyWriteFailure: false,
-      streamFailure: true,
-      delayEarlySchedule: true,
-    });
-    try {
-      expect((await fixture.runtime.executeTurn("read a file")).response).toBe("done");
-      const recoveredPart = structuredClone(fixture.parts().at(-1));
-      fixture.releaseSchedule.resolve();
-      await fixture.lateExecutionSettled.promise;
-      expect(fixture.parts().at(-1)).toEqual(recoveredPart);
-      expect(fixture.parts().map((part) => part.state.status)).toEqual(["running", "error"]);
-      expect(fixture.handler).not.toHaveBeenCalled();
-      expectSingleRead(await fixture.hydrate(), true, "Side effects may be unknown");
-    } finally {
-      fixture.releaseSchedule.resolve();
-    }
-  });
+  it.each([
+    { scheduling: undefined, earlierStatus: "running" },
+    { scheduling: "batch", earlierStatus: "running" },
+    { scheduling: "readyQueue", earlierStatus: "pending" },
+  ] as const)(
+    "selects synthetic recovery after late scheduling in $scheduling mode",
+    async ({ scheduling, earlierStatus }) => {
+      const fixture = createFixture({
+        earlyWriteFailure: false,
+        streamFailure: true,
+        delayEarlySchedule: true,
+        scheduling,
+      });
+      try {
+        expect((await fixture.runtime.executeTurn("read a file")).response).toBe("done");
+        const recoveredPart = structuredClone(fixture.parts().at(-1));
+        fixture.releaseSchedule.resolve();
+        await fixture.lateExecutionSettled.promise;
+        expect(fixture.parts().at(-1)).toEqual(recoveredPart);
+        // 根因：实验的提前取消不能改变旧 batch 落盘边界；readyQueue 未派发项则必须保留 pending。
+        expect(fixture.parts().map((part) => part.state.status)).toEqual([earlierStatus, "error"]);
+        expect(fixture.handler).not.toHaveBeenCalled();
+        expectSingleRead(await fixture.hydrate(), true, "Side effects may be unknown");
+      } finally {
+        fixture.releaseSchedule.resolve();
+      }
+    },
+  );
 });
 
 describe("assistant block index allocation", () => {

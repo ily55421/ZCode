@@ -50,6 +50,33 @@ append-only session event 记录可恢复状态，包括用户消息、模型结
 
 CLI/TUI 等用户界面也必须感知系统深层状态：当入口层展示错误、等待、重试、权限、模型、工具或 I/O 状态时，应优先展示稳定的状态码、可操作摘要和安全的 cause 链摘要，而不是只显示最外层包装错误。用户可见摘要必须经过隐私和密钥泄露风险评估，完整 payload 仍只进入受控日志或 debug 路径。
 
+### CLI process build identity
+
+Bootstrap owns one immutable identity snapshot per CLI process. Before agent startup logs,
+its asynchronous preparation resolves `runtimeInstanceId`, `runtimeVersion`, `buildCommitId`,
+`bundleSha256` and `telemetrySchemaVersion`, then installs that snapshot in the logging adapter.
+The adapter's process-default bridge accepts only these fields; it is not a task/session state
+channel. Existing factories and child loggers inherit the snapshot when writing, and per-call
+context cannot override it. Preparation and hashing run once, including when OTLP is disabled.
+Startup records `cli.runtime.identity`; terminal summaries carry the same fields automatically.
+
+```text
+CLI build -> embedded version + actual CLI Git commit
+                    -> bootstrap: one async final CJS read/SHA256 + process UUID
+                    -> immutable logging defaults -> startup / terminal diagnostics
+                    -> enabled OTLP resource: same UUID and CLI build facts
+```
+
+The commit is read only at build time from the CLI source repository. Desktop's existing
+`ZCODE_BUILD_COMMIT_ID` remains a product build fact and cannot supply CLI identity. The final
+bundle hash identifies dirty builds as well as committed builds. Missing build constants,
+source execution, unreadable bundles and SEA artifacts without an accessible CJS file use
+explicit null facts in logs; runtime never queries the source checkout or hashes tool inputs.
+OTLP omits unavailable attributes because its attribute format cannot represent null. Instance
+and bundle hash stay out of metric resources/labels. No environment variables or SQLite changes
+are introduced. Regressions cover concurrent/disabled preparation, exact artifact bytes, absent
+facts, product-versus-CLI provenance, logger inheritance and metric cardinality.
+
 ### Conversation Command Audit Index
 
 renderer 日志不是生产环境里的对话操作事实来源。低频、由用户发起且会改变会话历史的

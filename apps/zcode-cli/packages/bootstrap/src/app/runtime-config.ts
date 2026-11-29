@@ -134,6 +134,10 @@ export function resolveAppRuntimeConfig(input: {
       maxConcurrency:
         options.runtimeConfig?.toolConcurrency?.maxConcurrency ??
         configResult.config.toolConcurrency.maxConcurrency,
+      scheduling:
+        options.runtimeConfig?.toolConcurrency?.scheduling ??
+        configResult.config.toolConcurrency.scheduling ??
+        "batch",
     },
     modelAnomalyGuard: {
       ...configResult.config.modelAnomalyGuard,

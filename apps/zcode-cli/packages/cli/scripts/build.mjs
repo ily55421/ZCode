@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { chmod, readFile, rm } from "node:fs/promises";
 import { basename, dirname, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -156,6 +158,27 @@ export const resolveBuildAliases = ({
   "@zcode/core": resolve(cliDirectory, "../core/dist/index.js"),
 });
 
+export async function readCliBuildCommit({
+  root = projectRoot,
+  execute = promisify(execFile),
+} = {}) {
+  try {
+    // Desktop 注入的 commit 属于产品构建；CLI 只能在构建时读取自己的源码事实。
+    const { stdout } = await execute("git", ["rev-parse", "--verify", "HEAD"], { cwd: root });
+    const commit = stdout.trim();
+    return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(commit) ? commit : null;
+  } catch {
+    return null;
+  }
+}
+
+export const resolveBuildIdentityDefines = ({ version, commit }) => ({
+  __CLI_VERSION__: JSON.stringify(version),
+  __CLI_BUILD_COMMIT_ID__: JSON.stringify(commit),
+  // 只标记官方 bundle。最终字节必须在启动时异步哈希，不能把哈希嵌入自身。
+  __CLI_BUNDLE__: "true",
+});
+
 export const buildCli = async ({
   cliDirectory = cliRoot,
   rootDirectory = projectRoot,
@@ -181,9 +204,10 @@ export const buildCli = async ({
       js: "#!/usr/bin/env node",
     },
     bundle: true,
-    define: {
-      __CLI_VERSION__: JSON.stringify(cliVersion),
-    },
+    define: resolveBuildIdentityDefines({
+      version: cliVersion,
+      commit: await readCliBuildCommit({ root: rootDirectory }),
+    }),
     entryPoints: [resolve(cliDirectory, "src/main.ts")],
     // Ink 7 and yoga-layout use top-level await, so the CJS CLI bundle loads the TUI
     // through Node's native dynamic import path instead of forcing esbuild to lower it.

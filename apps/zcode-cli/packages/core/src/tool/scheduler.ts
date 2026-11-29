@@ -13,6 +13,13 @@ export interface ToolSchedule {
   items: ToolScheduleItem[];
   parallelGroups: ToolCallId[][];
   executionOrder: ToolCallId[];
+  safeRunDescriptors?: ToolScheduleSafeRunDescriptor[];
+}
+
+export interface ToolScheduleSafeRunDescriptor {
+  startGroupIndex: number;
+  endGroupIndex: number;
+  toolCallIds: ToolCallId[];
 }
 
 export interface ToolScheduleItem {
@@ -63,7 +70,8 @@ export class ToolScheduler {
       toolName: tool.toolName,
       dependencies: tool.dependsOn,
       canRunParallel: this.canRunInParallel(tool),
-      readOnly: tool.readOnly ?? (tool.toolName ? this.readOnlyTools.has(tool.toolName) : undefined),
+      readOnly:
+        tool.readOnly ?? (tool.toolName ? this.readOnlyTools.has(tool.toolName) : undefined),
       destructive: tool.destructive,
       concurrentSafe: tool.concurrentSafe,
       sideEffectScope: tool.sideEffectScope,
@@ -79,7 +87,67 @@ export class ToolScheduler {
       items,
       parallelGroups: groups,
       executionOrder: groups.flat(),
+      // 根因：原声明顺序可能 child 在前，按它计算层级会把传递依赖误合并；复用拓扑顺序维护硬屏障。
+      safeRunDescriptors: this.createSafeRunDescriptors(sorted, groups),
     };
+  }
+
+  private createSafeRunDescriptors(
+    items: ToolScheduleItem[],
+    groups: ToolCallId[][],
+  ): ToolScheduleSafeRunDescriptor[] {
+    const itemById = new Map(items.map((item) => [item.toolCallId, item]));
+    const levels = new Map<ToolCallId, number>();
+    for (const item of items) {
+      const dependencyLevel =
+        item.dependencies.length === 0
+          ? -1
+          : Math.max(...item.dependencies.map((dependency) => levels.get(dependency) ?? 0));
+      levels.set(item.toolCallId, dependencyLevel + 1);
+    }
+
+    const safe = groups.map((group) =>
+      group.length > 0 &&
+      group.every((id) => {
+        const item = itemById.get(id);
+        return (
+          item?.readOnly === true &&
+          item.concurrentSafe === true &&
+          item.destructive === false &&
+          item.sideEffectScope === "none"
+        );
+      })
+        ? levels.get(group[0]!)
+        : undefined,
+    );
+    const descriptors: ToolScheduleSafeRunDescriptor[] = [];
+    let startGroupIndex: number | undefined;
+    let activeLevel: number | undefined;
+    const flush = (endGroupIndex: number) => {
+      if (startGroupIndex === undefined) return;
+      descriptors.push({
+        startGroupIndex,
+        endGroupIndex,
+        toolCallIds: groups.slice(startGroupIndex, endGroupIndex + 1).flat(),
+      });
+      startGroupIndex = undefined;
+      activeLevel = undefined;
+    };
+
+    for (let index = 0; index < groups.length; index++) {
+      const level = safe[index];
+      if (level === undefined) {
+        flush(index - 1);
+        continue;
+      }
+      if (startGroupIndex !== undefined && level !== activeLevel) flush(index - 1);
+      if (startGroupIndex === undefined) {
+        startGroupIndex = index;
+        activeLevel = level;
+      }
+    }
+    flush(groups.length - 1);
+    return descriptors;
   }
 
   private canRunInParallel(tool: ToolDependency): boolean {
@@ -94,7 +162,8 @@ export class ToolScheduler {
       return true;
     }
 
-    const readOnly = tool.readOnly ?? (hasToolName ? this.readOnlyTools.has(tool.toolName!) : false);
+    const readOnly =
+      tool.readOnly ?? (hasToolName ? this.readOnlyTools.has(tool.toolName!) : false);
     if (tool.destructive) return false;
     if (tool.concurrentSafe === true) return true;
     if (tool.concurrentSafe === false) return false;

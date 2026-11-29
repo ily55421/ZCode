@@ -173,6 +173,39 @@ P1 推进规则写入 CLI agent 操作规范：独立且只读的查询合并并
 
 **验收：** schema 拒绝负数及未知字段；执行器输出各阶段真实计时且维持 trace/toolCallId 关联；artifact 时间仅对实际写入尝试出现；日志扫描指南覆盖完整匹配定位、按需读取、取消和截断事实；CLI typecheck/lint、受影响测试与 architecture 检查通过。
 
+## 8.1 第二阶段：受限 ready-queue 实验（2026-11-29）
+
+本阶段以当前第一批实现为基线，先运行受控混合耗时工具，确认固定批次屏障让空闲槽等待，再对同一输入做 batch / readyQueue / 串行对照。局部调度样本不能代替真实 provider 任务收益。
+
+配置沿现有 `toolConcurrency` 路径新增 `scheduling: "batch" | "readyQueue"`，默认 `batch`；用户配置按现有层级合并，显式 runtime override 优先，项目 runtime 参数过滤规则保持不变，项目文件不能激活实验。该对象按字段保留前层值：只覆盖 scheduling 不能把已配置 maxConcurrency 重置为默认，只覆盖上限也不能丢失模式。不新增环境变量或 UI 开关；设回 `batch`（或删除该配置）即回滚。并发上限继续使用 `maxConcurrency`，不提高默认值。
+
+Scheduler 是依赖与安全屏障的唯一所有者：保持 `parallelGroups` / `executionOrder` 旧含义，额外标记同一依赖层中连续、显式声明 readOnly / concurrentSafe / 无 destructive / sideEffectScope=none 的安全调用区段；不能根据组长度猜测屏障。依赖层以拓扑排序后的调用计算；输入中的 child 先于 parent 声明时，直接和传递依赖仍必须隔离，不能跨层补槽。Executor 只在显式实验模式下、已标记且 registry 再确认安全的区段补充空闲槽；缺少标记、审批或 turn-control 能力、HookRunner 存在或未知安全声明时沿旧批次路径；registry 的 metadata 必须明确安全，若有 permission 覆盖，其有效审批与副作用声明也须安全；未覆盖字段沿权限服务既有 metadata fallback，声明冲突则回退。写入、依赖层、未知能力和权限耦合仍构成硬屏障。
+
+```mermaid
+sequenceDiagram
+  participant C as Existing config owner
+  participant S as Existing scheduler
+  participant E as Existing executor
+  participant R as Runtime / persistence
+  C->>E: scheduling + unchanged maxConcurrency
+  S->>E: original groups + explicit safe-run descriptors
+  E->>R: batch_start (only newly dispatched IDs)
+  R-->>E: running parts persisted
+  E->>E: existing per-call permission / timeout / handler path
+  E->>E: completed slot admits next safe call
+  E->>E: stop / abort closes admission, drains active calls
+  E->>R: ordered results + existing terminal facts
+  R->>R: existing complete settlement and recovery
+```
+
+Executor 继续唯一拥有调度中的活跃/待执行集合，不建立 session 队列。`batch_start` 仅包含确实派发的调用，不能把等待槽位的 ToolPart 提前标为 running；区段完成才发 `batch_complete`，返回结果按原调度顺序配对。普通工具错误继续后续调用；turn-stop 立即停止补槽，等待已启动调用结束，并为全部未启动调用生成一次取消终态。readyQueue 的 abort 在派发前关闭 admission，不把尚未派发的 part 写成 running；默认 / 显式 batch 保留既有 batch_start 与断流恢复落盘边界。三种模式均不执行取消后的 handler，清理并等待已有调用，避免悬空 Promise 或重复终态。每次派发继续携带第一批的 trace/step/logical/request/toolCall/batch 关联、workspace 身份及 automation/offPeak 限制；desktop continuous 与 mobile replayable 消费相同持久事实，不新增协议或恢复 owner。
+
+验收：可控阻塞回归证明 batch 等待、readyQueue 补槽；活跃数不超过原上限；默认行为及无标记 schedule 不变；写入/依赖/审批/Hook/turn-stop/取消/超时/普通失败均有回归；结果不漏、不重、不串 ID且顺序稳定。保存基线源码哈希与样本，同输入报告 p50/p95 和成功/并发上限。若无收益或安全回归则不启用实验；正式 provider 总耗时和跨平台实测如实留空。
+
+本轮验证状态：实现、核心 143/143 与配置链 127/127 定向回归、最终候选同输入性能对照及独立原始证据复核已完成。Windows x64、同一上限 4、每预算预热 3 次 / 正式 21 次时，readyQueue 相对当前候选显式 batch 的 p95 在 64 KiB / 512 B 预算下分别下降 56.90% / 58.10%；2688/2688 次正式工具调用成功，同预算结果 hash、字节、截断、ID 配对与顺序相同。该 batch 是当前行为对照，不能当作修改前版本。默认仍为 batch，不据此宣称真实 provider 或整体任务收益。
+
+最终根 typecheck / lint、CLI lint、受影响包直接类型检查和 architecture 已通过；CLI 聚合 typecheck 缺 turbo、全量 test 在 pretest 受固定 Node 缺失阻断、format:check 受既有 fixture 解析错误阻断。扩展回归 7 项失败在仅覆盖 HEAD 旧调度源码后仍复现，未扩大范围修复；不称扩展 suite 或全部门禁通过。**第二阶段仍不标记为全部验证完成。** 源码 SHA-256、全部模式的 p50 / p95、原始样本绝对路径、隔离对照与未测范围见 [第二阶段执行记录](efficiency-optimization-execution-log.md#2026-11-29第二阶段受限-readyqueue-回归与候选对照)。
+
 ## 9. 本轮证据来源
 
 ### ADM（只读参考）

@@ -19,6 +19,123 @@ import { createSqliteSessionStore } from "../src/storage/index.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
+describe("upsertToolUsage", () => {
+  it("keeps the earliest coherent observed-output pair, approval facts, and unique counts", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-tool-usage-merge-"));
+    const dbPath = join(root, "session.sqlite");
+    const store = await createSqliteSessionStore({ dbPath });
+    const db = new DatabaseSync(dbPath);
+    const sessionID = createSessionId("usage-merge");
+    const tool = (id: string, startedAt: number) => ({
+      id,
+      sessionID,
+      toolCallID: createToolCallId(id),
+      toolName: "Read",
+      status: "running" as const,
+      startedAt,
+    });
+
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("usage-merge"),
+        slug: "usage-merge",
+        directory: root,
+        title: "usage-merge",
+        version: "1",
+      });
+
+      await store.upsertToolUsage({ ...tool("progress-call", 2_000), approvalStatus: "requested" });
+      await store.upsertToolUsage({ ...tool("progress-call", 2_000), approvalStatus: "allowed" });
+      await store.upsertToolUsage({
+        ...tool("progress-call", 2_000),
+        firstOutputAt: 2_600,
+        timeToFirstOutputMs: 9_999,
+        outputBytes: 12,
+      });
+      await store.upsertToolUsage({
+        ...tool("progress-call", 2_200),
+        status: "completed",
+        completedAt: 3_000,
+        approvalStatus: "none",
+      });
+      const lateReplay = {
+        ...tool("progress-call", 1_800),
+        firstOutputAt: 2_400,
+        timeToFirstOutputMs: 1,
+      };
+      await store.upsertToolUsage(lateReplay);
+      await store.upsertToolUsage(lateReplay);
+
+      for (const [id, approvalStatus] of [
+        ["requested-call", "requested"],
+        ["denied-call", "denied"],
+      ] as const) {
+        await store.upsertToolUsage({ ...tool(id, 4_000), approvalStatus });
+        await store.upsertToolUsage({
+          ...tool(id, 4_100),
+          status: "completed",
+          approvalStatus: "none",
+        });
+      }
+      await store.upsertToolUsage({
+        ...tool("no-output-call", 5_000),
+        status: "completed",
+        completedAt: 5_500,
+        timeToFirstOutputMs: 500,
+      });
+
+      const progress = db
+        .prepare(`select status, started_at as startedAt, first_output_at as firstOutputAt,
+          time_to_first_output_ms as timeToFirstOutputMs, approval_status as approvalStatus,
+          output_bytes as outputBytes from tool_usage where id = ?`)
+        .get("progress-call") as
+        | {
+            approvalStatus: string | null;
+            firstOutputAt: number | null;
+            outputBytes: number;
+            startedAt: number;
+            status: string;
+            timeToFirstOutputMs: number | null;
+          }
+        | undefined;
+      expect(progress).toEqual({
+        status: "completed",
+        startedAt: 1_800,
+        firstOutputAt: 2_400,
+        timeToFirstOutputMs: 600,
+        approvalStatus: "allowed",
+        outputBytes: 12,
+      });
+
+      const approvals = db
+        .prepare("select id, approval_status as approvalStatus from tool_usage order by id")
+        .all() as Array<{ approvalStatus: string | null; id: string }>;
+      expect(approvals).toEqual([
+        { id: "denied-call", approvalStatus: "denied" },
+        { id: "no-output-call", approvalStatus: null },
+        { id: "progress-call", approvalStatus: "allowed" },
+        { id: "requested-call", approvalStatus: "requested" },
+      ]);
+      const noOutput = db
+        .prepare(`select first_output_at as firstOutputAt,
+          time_to_first_output_ms as timeToFirstOutputMs from tool_usage where id = ?`)
+        .get("no-output-call") as
+        | { firstOutputAt: number | null; timeToFirstOutputMs: number | null }
+        | undefined;
+      expect(noOutput).toEqual({ firstOutputAt: null, timeToFirstOutputMs: null });
+
+      expect(store.debugCounts(sessionID).toolUsage).toBe(4);
+      const usage = await store.queryAppUsage({ since: 0, until: 10_000, timeZone: "UTC" });
+      expect(usage.toolTotals).toEqual({ toolCallCount: 4, toolErrorCount: 0 });
+    } finally {
+      db.close();
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("queryAppUsage", () => {
   it("aggregates tokens, tools, and per-day buckets within range", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-usage-query-"));

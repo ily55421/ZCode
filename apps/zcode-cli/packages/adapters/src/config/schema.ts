@@ -219,6 +219,7 @@ const uiSchema = z.object({
 
 const toolConcurrencySchema = z.object({
   maxConcurrency: positiveNumberSchema.optional(),
+  scheduling: z.enum(["batch", "readyQueue"]).optional(),
 });
 
 const modelAnomalyGuardSchema = z.object({

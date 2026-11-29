@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,7 +11,51 @@ import type {
   TelemetryResourceContext,
 } from "@zcode/contracts/telemetry";
 import type { ModelStatusSink } from "@zcode/contracts/model";
+import { TELEMETRY_SCHEMA_VERSION } from "@zcode/contracts/telemetry";
 import { NoopAgentExecutionTelemetry } from "./agent-trace-runtime.js";
+
+export interface RuntimeBuildIdentity {
+  readonly runtimeInstanceId: string;
+  readonly runtimeVersion: string | null;
+  readonly buildCommitId: string | null;
+  readonly bundleSha256: string | null;
+  readonly telemetrySchemaVersion: number;
+}
+
+export interface RuntimeBuildIdentityOptions {
+  bundlePath?: string;
+  cliBuildCommitId?: string;
+  cliVersion?: string;
+}
+
+// 进程身份不属于 enabled Telemetry Owner；关闭 OTLP 或 Session 不能重新生成身份。
+const runtimeInstanceId = randomUUID();
+let runtimeBuildIdentity: Promise<RuntimeBuildIdentity> | undefined;
+
+export function prepareRuntimeBuildIdentity(
+  options: RuntimeBuildIdentityOptions = {},
+): Promise<RuntimeBuildIdentity> {
+  runtimeBuildIdentity ??= (async () => {
+    let bundleSha256: string | null = null;
+    if (options.bundlePath) {
+      try {
+        bundleSha256 = createHash("sha256")
+          .update(await readFile(options.bundlePath))
+          .digest("hex");
+      } catch {
+        // 无法读取最终产物时只缺少构建证据，不用源码或当前 checkout 的 HEAD 冒充。
+      }
+    }
+    return Object.freeze({
+      runtimeInstanceId,
+      runtimeVersion: normalizeVersion(options.cliVersion) ?? null,
+      buildCommitId: normalizeBuildCommitId(options.cliBuildCommitId) ?? null,
+      bundleSha256,
+      telemetrySchemaVersion: TELEMETRY_SCHEMA_VERSION,
+    });
+  })();
+  return runtimeBuildIdentity;
+}
 
 type EnvRecord = Record<string, string | undefined>;
 
@@ -63,7 +107,7 @@ export function createModelTelemetry(
   };
 }
 
-export interface PrepareModelTelemetryOptions {
+export interface PrepareModelTelemetryOptions extends RuntimeBuildIdentityOptions {
   buildCommitId?: string;
   cliVersion?: string;
   onWarning?: (message: string, context: Record<string, unknown>) => void;
@@ -169,7 +213,7 @@ async function createPreparedOwner(
       resolveRuntimeDistribution(env.ZCODE_TELEMETRY_RUNTIME_DISTRIBUTION),
     runtimeSurface:
       options.runtimeSurface ?? resolveRuntimeSurface(env.ZCODE_TELEMETRY_RUNTIME_SURFACE),
-    serviceInstanceId: randomUUID(),
+    serviceInstanceId: runtimeInstanceId,
     serviceName: env.OTEL_SERVICE_NAME?.trim() || "zcode-cli-agent",
   };
   try {
@@ -186,6 +230,8 @@ async function createPreparedOwner(
       ),
       onWarning: options.onWarning,
       resource,
+      // 修复原因：普通 Telemetry env 准备可能早于 CLI 构建常量注入；只透传进程启动边界已准备的身份，避免默认空值冻结权威构建事实。
+      runtimeIdentity: runtimeBuildIdentity ? await runtimeBuildIdentity : undefined,
     });
   } catch (error) {
     options.onWarning?.("Agent telemetry runtime initialization failed", {

@@ -44,6 +44,7 @@ export async function executeToolCallsForModelStep(
     result: RuntimeModelTextResult;
     streamedToolResults?: StreamedToolExecutionResult[];
     toolCalls: ToolCallInput[];
+    toolTraceContexts?: ReadonlyMap<string, TraceContext>;
   },
 ): Promise<"continue" | "break"> {
   const model = state.model;
@@ -174,6 +175,7 @@ export async function executeToolCallsForModelStep(
       offPeakTurn: isOffPeakCreateRestrictedTurn(state),
       signal: state.turnAbortSignal,
       traceContext: options.modelTraceContext,
+      toolTraceContexts: options.toolTraceContexts,
       subagentModelOverride: state.subagentModelOverride,
       model: state.model,
       toolSearch: options.toolSearch,
@@ -253,6 +255,7 @@ export async function executeToolCallsForModelStep(
       toolParts,
       toolCallById,
       streamedResultsById,
+      toolTraceContexts: options.toolTraceContexts,
     });
   } finally {
     // 工具执行中停止：中断标记用工具阶段的文字。

@@ -101,3 +101,164 @@
 - CLI 总类型检查：未通过；入口仍因缺少 `turbo` 无法启动。以 contracts/core 直接类型检查作为受影响包证据，不称总入口通过。
 - CLI 全量格式检查：未通过；被既有 dynamic-workflow graph fixture 的顶层 `for await` 解析错误阻断。对 scratch 副本独立格式化复核，本轮裁剪源码与新测试按规范校验；`call-runner.ts` 仍有既有格式差异，不做无关整文件格式化。
 - 未测：真实模型任务总耗时/成功率/模型往返数、取消延迟、跨平台运行、长期内存行为。当前收益仅指上述固定输入下的结果序列化阶段；没有用代码验证命令耗时替代产品基线。
+
+## 2026-11-29：首批统计质量与跨阶段关联
+
+状态：首批实现、定向回归与包级验证已完成；CLI 聚合类型检查和全量格式检查的环境 / 既有 fixture 阻塞见下文。沿用现有 runtime、executor、SQLite usage 与日志体系；不调整并发上限或调度策略，不迁移或改写本机历史数据库。规格见 [Usage Observability](../usage-observability.md#first-batch-data-quality-and-correlation-2026-11-29)。
+
+| 工作项 | 进度 / 证据 |
+| --- | --- |
+| 基线与架构 | freshness 通过；架构基线 0 violations / 0 baseline / 0 new；开工工作区干净 |
+| Spec 与验收边界 | 已更新 usage spec 和工具端到端变更链路 |
+| 回合错误计数 | 已修复；真实 executor 错误不在局部 events 数组中，汇总改为合并已接受终态的去重投影 |
+| 首输出与审批 | 已完成；结果路径移除完成时间回填和审批 none，SQLite 按最早真实观测收敛配对字段；实库回归 9/9 通过 |
+| 请求 / 工具关联 | 已实现并通过回归；真实 assistantMessageId 为 stepId，逻辑调用进入 adapter invocation context；同批流中 / 流后工具保留各自物理 requestId |
+| 结算 / 下一轮准备计时 | 已实现并通过阻塞、失败、取消回归；单调时钟独立测量，不改旧 duration 边界 |
+| 构建身份 | 已完成并通过回归；进程 UUID、CLI 版本 / 构建 commit、真实 CJS bundle SHA-256、schema version 统一进入启动和终态日志；未知为 null，OTel 省略未知字段；早期 enabled / disabled 默认遥测准备均不冻结权威身份 |
+| 最终门禁 | 根 typecheck、根 lint、CLI lint、contracts/core/adapters/telemetry/bootstrap/cli 直接 typecheck、architecture 和 diff whitespace 已通过；CLI 总 typecheck 缺 turbo，format:check 被既有两份 graph fixture 的顶层 for-await 解析阻断 |
+
+已执行：core 9 个定向文件 125/125 通过（统计 5、结算 12、流中工具身份 15、executor trace 49、恢复/续写/状态/错误/trace 兼容 44）；adapters 实库用量与日志继承 22/22 通过；CLI 构建回归 15/15 通过。
+
+CLI 主入口原生 `node:test` 回归首轮 202/205，3 项子进程在进入业务断言前因 Windows 绝对路径 `--import` 触发 `ERR_UNSUPPORTED_ESM_URL_SCHEME`。`HEAD` 中已有相同 loader 路径写法。使用仓库外临时 `registerHooks`（经 `NODE_OPTIONS` 传给子进程）规范化 Windows 绝对路径为 file URL，并将工作区同名 `debug` 定位到实际外部依赖后，205/205 通过；未修改依赖安装或测试源码。协议生命周期此前通过 11/11，同样使用临时 Vite alias 并内联 proxy-agent / agent-base。
+
+Lint 实际结果：根 535 warnings / 0 errors；CLI 最终复跑 88 warnings / 0 errors，另接纳 3 项原样上游 max-lines 存量。本次涉及的长文件仍有既有 max-lines 与未改代码告警，不把告警数写成零。CLI 全量格式扫描仍退出 2；全部 33 个改动源码已通过已安装 oxfmt API 的逐文件稳定性复核。根 `fmt:check` 本轮未重跑，不声称全仓格式通过。
+
+最终回归合计 392 项通过，按文件去重计数，不累加重复运行：
+
+| 验证入口 / 范围 | 结果 |
+| --- | --- |
+| core 9 个定向文件（统计、结算、关联及兼容路径） | 125/125 |
+| adapters `usage-query.test.ts`、`logging.test.ts` | 22/22 |
+| CLI 原生 `tests/build.test.mjs` | 15/15 |
+| CLI 原生 `tests/cli.unit.test.ts`（上述临时加载器） | 205/205 |
+| telemetry `tests/bootstrap.test.ts`（含初始化顺序） | 10/10 |
+| telemetry 实际 OTLP、bootstrap 身份、协议生命周期（上述临时 Vite 配置） | 15/15 |
+
+contracts 与 telemetry 已重新 build，避免以旧 dist 验证；直接包级 typecheck 覆盖 contracts/core/adapters/telemetry/bootstrap/cli。`pnpm architecture:check --changed` 最终结果 0 violations / 0 baseline / 0 new。关联与计时链路另经只读复核，无待处理正确性问题；身份缓存初始化顺序问题已修复并补双路径回归。没有创建提交、推送或替换本机安装。
+
+构建身份边界：官方启动先准备权威身份。更早调用低层 enabled telemetry 的自定义调用方只能得到当时可用的 Exporter 快照；后续权威初始化不会被空值缓存阻止，正常重建 Owner 后消费该真实身份。源码 / SEA / 不可读取 bundle 的哈希维持 null。未运行正式生产 bundle 构建启动验收。
+
+环境：Windows x64，Node v24.22.1、pnpm 10.33.2；仓库要求 Node 24.14.0，本机当前版本较新，未切换环境。规格、实现及本轮总窗口未独立计时，不估算耗时。真实 provider 固定任务集 p50/p95、整体任务收益与 macOS/Linux 运行尚未测量。
+
+## 2026-11-29：第二阶段受限 readyQueue 回归与候选对照
+
+状态：受限实验实现、定向回归、最终候选性能采样及独立证据复核已完成；聚合验证仍有下列阻塞，不能标记为全部验证完成。默认保持 `batch`，项目配置不能激活实验，回滚为设置 `batch` 或删除 scheduling 配置。第一阶段及其他工作区改动均保留；没有提交、推送、安装依赖、修改权限配置或替换本机安装。
+
+### 本轮回归暴露并修复的问题
+
+先更新 [第二阶段规格](efficiency-optimization-plan.md#81-第二阶段受限-ready-queue-实验2026-11-29) 和 [工具变更链路](00-tool-change-chain.md)，再补失败回归及最小修复；既有 Scheduler 拥有依赖/安全屏障，Executor 拥有活跃/待执行集合，没有增加 session 队列或恢复 owner。
+
+| 触发场景 | 根因证据 | 修复及最终回归 |
+| --- | --- | --- |
+| 默认 / 显式 batch 在晚到调度前已取消 | 对所有模式提前检查 abort，跳过旧 `batch_start`，断流恢复的 earlier part 从 running 变成 pending；参数化用例先出现 2 failed / 1 passed | 提前关闭 admission 仅用于 readyQueue；默认 / batch 保留原落盘边界。三模式恢复回归均通过，取消后 handler 均不执行 |
+| grandchild、child、parent 逆序声明传递依赖 | 分组使用拓扑顺序，但安全区段按原声明顺序计算层级，导致 child / grandchild 被误合并；新增测试先失败 | descriptor 复用拓扑顺序，直接 / 传递依赖继续形成硬屏障；scheduler 13/13 通过 |
+| metadata 安全，但 permission 要求审批或声明副作用 | registry 二次核对只读 metadata，新增两项冲突用例均先失败 | 同时核对有效 permission，未覆盖字段使用权限服务既有 `?? metadata` fallback；冲突回退 batch，缺省 permission 的安全 runtime fixture 仍可补槽 |
+
+新增执行器回退矩阵覆盖 descriptor 缺失 / 错配、registry 缺失、未知或非只读、不支持安全并行、destructive、workspace 副作用、metadata / permission 审批及副作用冲突、turn-control、HookRunner；另以真实 executor 覆盖普通错误 / timeout 后继续 admission、槽位不泄漏。修复中曾过严要求 permission 显式存在，导致真实 runtime readyQueue 用例回退；最终已按既有权限 fallback 修正，未保留该中间实现。
+
+### 最终定向验证与门禁
+
+本轮规格、实现、门禁及总窗口未独立计时，不估算耗时；Vitest 报告的 suite duration 仅是测试耗时，不是产品收益。
+
+| 范围 / 命令 | 实际结果 |
+| --- | --- |
+| core 最终 7 文件 | 143/143 通过；scheduler 13、executor trace 68、CLI core settlement contract 1、turn-tool-usage 5、runtime-trace 24、runtime-tool-result-settlement 15、streaming-tool-part-identity 17；suite duration 14.16 s |
+| adapters `config.test.ts` | 83/83 通过 |
+| bootstrap `runtime-config.test.ts` | 44/44 通过；配置字段合并、默认与 override 链路保留 |
+| contracts build、core build | 通过；刷新 workspace 声明后 bootstrap 不再报 scheduling 不存在 |
+| contracts / adapters / core / bootstrap 直接 typecheck | 通过；最终再跑 core / bootstrap 均通过 |
+| 根 `pnpm typecheck` | 通过 |
+| 根 `pnpm lint` | 通过，535 warnings / 0 errors |
+| `pnpm --dir apps/zcode-cli lint` | 通过，88 warnings / 0 errors，另 3 项 pristine upstream line-count diagnostics |
+| `pnpm architecture:check --changed` | 通过，0 violations / 0 baseline / 0 new；不将架构检查当 runtime 证明 |
+| `git diff --check` | 通过，仅有 LF / CRLF 转换提示 |
+| `node scripts/check-workspace-freshness.mjs` | 通过；当前分支无 upstream，相对 origin/main ahead 2 / behind 0 |
+| `pnpm --dir apps/zcode-cli typecheck` | 未通过，缺少 `turbo`；直接包级检查不冒充聚合入口通过 |
+| `pnpm --dir apps/zcode-cli test -- --run` | 未进入全量测试；pretest 构建提示 Node.js v24.14.0 未安装或找不到 |
+| CLI `format:check` | 退出 2，被既有 `dynamic-workflow/tests/graphs/async-promise-for-await-of.ts:7`、`control-flow-for-await.ts:5` 顶层 `for await` 解析错误阻断 |
+| 44 个 modified CLI `.ts` / `.mjs` / `.json` | 已用安装的 oxfmt API 只读比较格式输出，44/44 稳定；不等于全量格式检查通过 |
+| 根 `fmt:check` | 本轮未重跑；不声称全仓格式通过 |
+
+最终串行命令（全部退出 0）：
+
+```text
+pnpm --filter @zcode/core exec vitest run tests/scheduler.test.ts tests/tool-executor-trace.test.ts tests/runtime-tool-result-settlement.test.ts tests/runtime-streaming-tool-part-identity.test.ts tests/turn-tool-usage.test.ts tests/runtime-trace.test.ts tests/tool-result-settlement
+pnpm --filter @zcode/core build
+pnpm --filter @zcode/bootstrap typecheck
+pnpm --filter @zcode/core typecheck
+pnpm typecheck
+pnpm lint
+pnpm --dir apps/zcode-cli lint
+pnpm architecture:check --changed
+git diff --check
+```
+
+### 扩展兼容回归与隔离对照
+
+扩展 13 文件：333 passed / 7 failed / 3 skipped（343 项），未写成全通过。失败为 `runtime-tool-loop.test.ts` 五项（Bash cwd 两项、cwd 后 message root、yolo + Plan 的 ExitPlanMode 拒绝预期、workspace rewind）和 `tool-executor-read-deny-probe.test.ts` relative rule 两项；其中路径差异与 Windows 路径规范化有关，未据此推断引入提交。
+
+用仓库外 Vite load / transform 插件，仅将 scheduler 与 batch-runner 覆盖为 `git show HEAD` 源码，其他实现仍为当前工作区。针对这 7 项的当前实现和 HEAD 调度覆盖对照均为 7 failed / 1 passed / 178 skipped；`overlay-hooks.log` 确认两个模块的 load / transform 覆盖实际生效。因此排除了本轮这两份调度实现作为这 7 项失败的必要条件，但不能称整个干净 HEAD 已验证或扩展 suite 通过；没有修改这些范围外测试。
+
+对照证据保存在 `D:/code/ai/ZCode-scratch-ready-queue-20261129/`：`vitest-head-overlay.config.mjs`、`baseline-current.log`、`head-overlay-verified.log`、`overlay-hooks.log`。最终门禁日志为本轮临时目录中的 `call_xGpLdNTPPkGCB29CfgJjIjY1-stdout.log`；与前文历史测试不累加去重总数。
+
+### 最终候选的同输入调度对照
+
+本轮对照基线是**当前候选源码中默认 / 显式 batch 的行为，不是修改前版本**。使用真实 `ToolScheduler.schedule` 和 `ToolExecutor.executeSchedule`，16 个显式安全的只读混合耗时调用；handler 为受控 timer fixture，不调用模型、网络或业务文件 IO。延迟输入为 `[160, 20, 10, 10, 140, 10, 20, 10, 120, 20, 10, 10, 100, 10, 10, 20]` ms。默认、batch、readyQueue 的上限同为 4，串行对照上限为 1；没有通过提高上限或缩减输出制造收益。
+
+- 环境：Windows x64，OS release 10.0.26100，Intel Core i9-14900HX / 32 逻辑核，Node v24.22.1、tsx 4.21.0、pnpm 10.33.2。仓库固定 Node 24.14.0 与实际版本不一致，未更换依赖或配置。
+- 采样窗口：UTC `2026-11-28T17:39:43.561Z` 至 `2026-11-28T17:41:26.654Z`，本地 Asia/Shanghai 为 2026-11-29 01:39:43.561 至 01:41:26.654；窗口含预热、样本落盘及末尾源码校验，不是实现耗时。
+- 每模式 × 每预算预热 3 次、正式 21 次；合计 24 次预热、168 次正式运行。各变体在单进程内顺序运行，每轮轮换预算及模式顺序；本轮测试 / build / lint 和隔离对照均在采样前结束。
+- 计时从真实 `scheduler.schedule` 前开始，到 `executeSchedule` generator drain 结束；包含 fixture trace / descriptor 断言和消费记账，排除 drain 后的结果核验、归一化 / hash 和文件写入。`summary.json` 中计时描述简写为排除 assertions，实际仅排除 drain 后的断言，以此处及脚本真实边界为准；保留原始产物不改写。
+- p50 / p95 使用 nearest-rank；21 个排序样本分别取第 11 / 20 项。源码前后校验 1332 个源文件全部相同。
+
+以下为局部调度至结果结算耗时，单位 ms；每行均为 21 个正式样本，每次 16/16 成功，累计 336/336。两类预算分别作用于每次调用的 inline / model 输出。
+
+| 预算 / 截断 | 模式 | 上限 / 每次峰值 | p50 | p95 |
+| --- | --- | --- | ---: | ---: |
+| 64 KiB / 不截断 | 默认 | 4 / 4 | 549.67 | 567.74 |
+| 64 KiB / 不截断 | batch | 4 / 4 | 555.92 | 563.03 |
+| 64 KiB / 不截断 | readyQueue | 4 / 4 | 225.20 | 242.64 |
+| 64 KiB / 不截断 | 串行 batch | 1 / 1 | 793.28 | 812.35 |
+| 512 B / 截断 | 默认 | 4 / 4 | 549.43 | 560.12 |
+| 512 B / 截断 | batch | 4 / 4 | 546.01 | 561.72 |
+| 512 B / 截断 | readyQueue | 4 / 4 | 225.72 | 235.33 |
+| 512 B / 截断 | 串行 batch | 1 / 1 | 791.88 | 817.37 |
+
+readyQueue 相对显式 batch：64 KiB 场景 p50 / p95 分别下降 59.49% / 56.90%；512 B 场景分别下降 58.66% / 58.10%。默认与显式 batch 的全部样本仍保留首批屏障，readyQueue 的全部样本均在首批最慢调用结束前补入后续安全调用；另有 deferred gate 预检证明补槽次序，不仅依赖 timer 耗时推断。
+
+### 原始证据与结果等价性
+
+产物目录为 `D:/code/ai/zcode-scheduling-benchmark-wWRtDq/`，保留 `benchmark.mts`、`tsconfig.scratch.json`、`environment.preparation.json`、`current-baseline-source/`、`current-baseline-manifest.json`、`preflight.json`、`raw-samples/*.json`、`raw-samples-index.json`、`summary.json`、`verify.mjs` 和 `verification.json`。较早两轮准备目录未覆盖，未将其预检误记为正式样本。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| scheduler.ts | `8a75e66910d7e0200ba179d14126e002339964b2afc76ad4d4c6b60d89c70a11` |
+| executor/batch-runner.ts（最终 permission fallback） | `1dcf12b9ae227f26f321568b2c8ec6339f4824384d37b33433bbd9c870cffb57` |
+| baseline manifest entries | `eb52175f3cd9d35890a701865a6a556768281829984543cf537f9182aeb3ae9e` |
+| 固定输入 | `cd8ac02eb31647409a1a88f320fcb6ec3854022f4bebfa2285aaf6d04617d86a` |
+| benchmark.mts | `7c524e449fbe3168c5fc2835b56922ae4dd8bb3980b8ec4ff20c46570ade31d3` |
+| summary.json | `1a744716f27a70389e2e47de36e93ef8aaf0c37bc692c388d298895966775a99` |
+| raw-samples-index.json | `2aae8c0d75ecdbc8a1adbbe81556b65208310b044dabaa9db778a9fdd4005b8b` |
+
+稳定结果 hash 仅去掉 `durationMs`、`startedAt`、`completedAt`、performance 中以 Ms 结尾的时间字段及 `serialization.artifactWriteMs`，保留结果身份、success、output、modelContent、字节和截断等语义字段。所有模式和所有重复在同一预算下完全一致：
+
+| 每次 16 调用合计 | 64 KiB | 512 B |
+| --- | ---: | ---: |
+| 原始输出字节 | 28764 | 28764 |
+| 返回字节 | 28764 | 8192 |
+| 截断调用数 | 0 | 16 |
+| 归一化结果 JSON 字节 | 121233 | 58333 |
+| 归一化结果 SHA-256 | `8be40204c2ff1898985b43ad8a008de62fe0e1eef32016feae0edabe1660622f` | `da01745fb7d4b3766117856511c45dd6e40f35aa6b1d4f27fe3ecd7792c01bc5` |
+
+正式运行 2688/2688 调用成功；所有调用 ID 配对、唯一性、原调度顺序、trace、终态数与字节预算断言通过，活跃 handler 最终均归零，网络 fetch 次数为 0。独立校验于 UTC `2026-11-28T17:42:28.140Z` 完成：1345 份源码 / 配置快照与 192 份原始 JSON（含预热）的文件 SHA-256、归一化结果、ID 顺序、字节 / 截断及分位数重算全部通过。校验脚本首次手写预期遗漏 `createToolCallId` 的 `tool_` 前缀，仅修正仓库外 verify 预期后通过；没有修改 benchmark / 原始样本或重新采样。
+
+实际命令从仓库根运行：
+
+```text
+node D:/code/ai/ZCode/node_modules/tsx/dist/cli.mjs --tsconfig D:/code/ai/zcode-scheduling-benchmark-wWRtDq/tsconfig.scratch.json D:/code/ai/zcode-scheduling-benchmark-wWRtDq/benchmark.mts measure
+node D:/code/ai/zcode-scheduling-benchmark-wWRtDq/verify.mjs
+```
+
+以上命令记录实际采样入口，不应在已有目录直接重跑：产物采用 `wx` 写入且不覆盖。复测须准备新的空目录与匹配的源码快照 / manifest，保留原样本；现有 `verify.mjs` 也不覆盖已有 verification 文件。
+
+阶段结论：受控本地样本证明安全区段补槽有收益，配置继续默认 batch；没有启用实验作为全局默认。实现、定向回归及候选对照已完成，但 CLI 聚合 typecheck / test、全量格式和扩展 suite 的既有失败仍如上，第二阶段不标记为全部验证完成。真实 provider 固定任务总耗时 / 成功率 / 模型往返数、macOS / Linux 运行及桌面 / 手机完整恢复验收未测；本轮 runtime 恢复回归不能冒充这些平台验收，timer fixture 结果也不能冒充整体用户任务收益。

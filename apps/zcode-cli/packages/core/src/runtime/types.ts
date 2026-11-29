@@ -187,7 +187,7 @@ export interface AgentRuntimeConfig {
    * 主模式下 allowlist 仅做直接交集过滤，explore 子运行时还会补齐默认只读白名单。
    */
   toolset?: "main" | "explore";
-  toolConcurrency?: { maxConcurrency?: number };
+  toolConcurrency?: { maxConcurrency?: number; scheduling?: "batch" | "readyQueue" };
   runtimeFeatures?: {
     /**
      * 是否注册 node_repl 工具（js）。
@@ -890,6 +890,7 @@ export interface PermissionDecisionResult {
 }
 
 export interface ExecuteToolsOptions {
+  toolTraceContexts?: ReadonlyMap<string, TraceContext>;
   toolSearch?: ToolSearchExecutionContext;
   pluginDiscoveryUi?: boolean;
   /** 产生这批调用的 assistant 回复；未注册 MCP 工具的等待预算按它共享。 */
@@ -1002,6 +1003,8 @@ export interface RunModelTextRequestOptions {
   onStreamTextDelta?: (text: string) => void;
   onStreamToolCall?: (toolCall: ModelToolCall) => void;
   onModelNetworkStatus?: (event: ModelNetworkStatusEvent) => void;
+  /** 请求组装完成、调用 Model 之前；不包含 provider 执行时间。 */
+  onModelInvocation?: () => void;
   /** Explicit logical request source; persisted attempt events use it to exclude compact/title/subagent. */
   querySource?: string;
   streamRecovery?: ModelStreamRecoveryStatus;

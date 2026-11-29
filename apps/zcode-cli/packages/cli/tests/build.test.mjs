@@ -10,6 +10,8 @@ import {
   assertZodBundleIdentity,
   createZodDedupePlugin,
   readRootPackageVersion,
+  readCliBuildCommit,
+  resolveBuildIdentityDefines,
   resolveBuildAliases,
   resolveBuildOptions,
   resolveBuildExternal,
@@ -180,6 +182,44 @@ test("rejects missing root package versions during CLI builds", async () => {
       recursive: true,
     });
   }
+});
+
+test("CLI commit is captured at build time without accepting Desktop environment provenance", async () => {
+  const calls = [];
+  const commit = "a".repeat(40);
+  assert.equal(
+    await readCliBuildCommit({
+      root: "/source/cli",
+      execute: async (...args) => {
+        calls.push(args);
+        return { stdout: `${commit}\n` };
+      },
+    }),
+    commit,
+  );
+  assert.deepEqual(calls[0].slice(0, 2), ["git", ["rev-parse", "--verify", "HEAD"]]);
+  assert.equal(calls[0][2].cwd, "/source/cli");
+  assert.equal(
+    await readCliBuildCommit({
+      execute: async () => {
+        throw new Error("no Git");
+      },
+    }),
+    null,
+  );
+  assert.equal(await readCliBuildCommit({ execute: async () => ({ stdout: "unknown" }) }), null);
+});
+
+test("CLI build embeds exact version and commit, without a circular bundle hash", () => {
+  assert.deepEqual(resolveBuildIdentityDefines({ version: "9.8.7", commit: "b".repeat(40) }), {
+    __CLI_VERSION__: JSON.stringify("9.8.7"),
+    __CLI_BUILD_COMMIT_ID__: JSON.stringify("b".repeat(40)),
+    __CLI_BUNDLE__: "true",
+  });
+  assert.equal(
+    resolveBuildIdentityDefines({ version: "9.8.7", commit: null }).__CLI_BUILD_COMMIT_ID__,
+    "null",
+  );
 });
 
 test("desktop agent builds minify the app-facing JS bundle", () => {

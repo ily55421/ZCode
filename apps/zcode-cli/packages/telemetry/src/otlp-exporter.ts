@@ -24,6 +24,7 @@ import {
   type TelemetryIdentitySnapshot,
   type TelemetryResourceContext,
 } from "@zcode/contracts/telemetry";
+import type { RuntimeBuildIdentity } from "./bootstrap.js";
 import { AgentExecutionTelemetryRuntime } from "./agent-trace-runtime.js";
 import { OtelAgentTelemetryMetrics } from "./agent-metrics.js";
 import { ModelApiTelemetryStatusSink } from "./model-api-recorder.js";
@@ -42,6 +43,7 @@ export interface CreateOwnedAgentTelemetryRuntimeOptions {
   metricHeaders?: Record<string, string>;
   onWarning?: (message: string, context: Record<string, unknown>) => void;
   resource: TelemetryResourceContext;
+  runtimeIdentity?: RuntimeBuildIdentity;
   timeoutMs?: number;
   traceSampleRatio?: number;
 }
@@ -66,8 +68,12 @@ export function createOwnedAgentTelemetryRuntime(
     maxQueueSize: options.maxQueueSize ?? 2_000,
     scheduledDelayMillis: 5_000,
   });
-  const traceResource = resourceFromAttributes(resourceAttributes(options.resource));
-  const metricResource = resourceFromAttributes(metricResourceAttributes(options.resource));
+  const traceResource = resourceFromAttributes(
+    resourceAttributes(options.resource, options.runtimeIdentity),
+  );
+  const metricResource = resourceFromAttributes(
+    metricResourceAttributes(options.resource, options.runtimeIdentity),
+  );
   const provider = new BasicTracerProvider({
     forceFlushTimeoutMillis: timeoutMs,
     resource: traceResource,
@@ -208,20 +214,30 @@ function cardinalityView(instrumentName: string): ViewOptions {
 
 export function resourceAttributes(
   resource: TelemetryResourceContext,
+  runtimeIdentity?: RuntimeBuildIdentity,
 ): Record<string, string | number | boolean> {
-  return telemetryResourceAttributes(resource, {
-    includeInstallationId: true,
-    includeServiceInstanceId: true,
-  });
+  return telemetryResourceAttributes(
+    resource,
+    {
+      includeInstallationId: true,
+      includeServiceInstanceId: true,
+    },
+    runtimeIdentity,
+  );
 }
 
 export function metricResourceAttributes(
   resource: TelemetryResourceContext,
+  runtimeIdentity?: RuntimeBuildIdentity,
 ): Record<string, string | number | boolean> {
-  return telemetryResourceAttributes(resource, {
-    includeInstallationId: false,
-    includeServiceInstanceId: false,
-  });
+  return telemetryResourceAttributes(
+    resource,
+    {
+      includeInstallationId: false,
+      includeServiceInstanceId: false,
+    },
+    runtimeIdentity,
+  );
 }
 
 function telemetryResourceAttributes(
@@ -230,6 +246,7 @@ function telemetryResourceAttributes(
     includeInstallationId: boolean;
     includeServiceInstanceId: boolean;
   },
+  runtimeIdentity?: RuntimeBuildIdentity,
 ): Record<string, string | number | boolean> {
   return compactResourceAttributes({
     "deployment.environment.name": resource.deploymentEnvironment,
@@ -240,11 +257,18 @@ function telemetryResourceAttributes(
     // Metric Resource 也参与时序 Series 身份。CLI 每次启动生成的实例 ID 和安装 ID 只能
     // 属于 Trace；若进入 Metric，会在所有用户进程间制造无界基数。
     "service.instance.id": options.includeServiceInstanceId
-      ? resource.serviceInstanceId
+      ? (runtimeIdentity?.runtimeInstanceId ?? resource.serviceInstanceId)
       : undefined,
     "service.name": resource.serviceName,
-    "service.version": resource.cliVersion,
+    "service.version": runtimeIdentity
+      ? (runtimeIdentity.runtimeVersion ?? undefined)
+      : resource.cliVersion,
+    // 既有 build.commit_id 仍属于产品；CLI 构建身份必须单列，不能借用 Desktop commit。
     "zcode.build.commit_id": resource.buildCommitId,
+    "zcode.cli.build.commit_id": runtimeIdentity?.buildCommitId ?? undefined,
+    "zcode.cli.bundle.sha256": options.includeServiceInstanceId
+      ? (runtimeIdentity?.bundleSha256 ?? undefined)
+      : undefined,
     "zcode.device.installation_id": options.includeInstallationId
       ? resource.installationId
       : undefined,

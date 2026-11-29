@@ -232,6 +232,7 @@ export interface ToolExecuteOptions {
 
 export interface ToolBatchExecuteOptions extends ToolExecuteOptions {
   maxConcurrency?: number;
+  scheduling?: "batch" | "readyQueue";
 }
 
 export interface ToolExecutorDeps {

@@ -26,7 +26,13 @@ import { PermissionService, defaultPermissionConfig } from "../src/permission/se
 import { createConfiguredHookRunner, createInMemoryHookRunner } from "../src/hooks/index.js";
 import { createToolExecutor } from "../src/tool/executor.js";
 import { createToolRegistry } from "../src/tool/registry.js";
-import type { ToolEntry, ToolExecutionContext, ToolHandler } from "../src/tool/types.js";
+import { ToolScheduler } from "../src/tool/scheduler.js";
+import type {
+  ToolEntry,
+  ToolExecutionContext,
+  ToolExecutionResult,
+  ToolHandler,
+} from "../src/tool/types.js";
 import { createTestRuntimeModel } from "./test-runtime-model.js";
 
 describe("ToolExecutor trace propagation", () => {
@@ -338,6 +344,435 @@ describe("ToolExecutor trace propagation", () => {
     ]);
     expect(new Set(events.map((event) => event.traceId))).toEqual(new Set([traceContext.traceId]));
   });
+
+  it("refills explicitly safe ready-queue slots and preserves result order and off-peak context", async () => {
+    const sessionId = createSessionId("tool-ready-queue");
+    const turnId = createTurnId("tool-ready-queue-turn");
+    const traceContext = createRootTraceContext({ sessionId, turnId });
+    const registry = createToolRegistry();
+    let releaseFirst!: () => void;
+    let signalThirdStarted!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const thirdStartedGate = new Promise<void>((resolve) => {
+      signalThirdStarted = resolve;
+    });
+    let active = 0;
+    let maxActive = 0;
+    const seenOffPeak: boolean[] = [];
+    registry.register(
+      createContractToolEntry({
+        name: "QueueTool",
+        handler: async (input, context) => {
+          active++;
+          maxActive = Math.max(maxActive, active);
+          seenOffPeak.push(context.offPeakTurn === true);
+          if ((input as { position: number }).position === 0) await firstGate;
+          if ((input as { position: number }).position === 2) signalThirdStarted();
+          await Promise.resolve();
+          active--;
+          return String((input as { position: number }).position);
+        },
+      }),
+    );
+    const executor = createToolExecutor({
+      emitEvent: async () => {},
+      maxConcurrency: 2,
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      turnId,
+      traceContext,
+    });
+    const ids = [0, 1, 2].map((position) => createToolCallId(`ready-${position}`));
+    const calls = ids.map((id, position) => ({ id, input: { position }, name: "QueueTool" }));
+    const schedule = new ToolScheduler({ maxConcurrency: 1 }).schedule(
+      ids.map((toolCallId) => ({
+        toolCallId,
+        dependsOn: [],
+        readOnly: true,
+        concurrentSafe: true,
+        destructive: false,
+        sideEffectScope: "none" as const,
+      })),
+    );
+    const iterator = executor.executeSchedule(calls, schedule, {
+      offPeakTurn: true,
+      scheduling: "readyQueue",
+      maxConcurrency: 2.5,
+      traceContext,
+    });
+    const events = [];
+    let thirdDispatched = false;
+    while (!thirdDispatched) {
+      const next = await iterator.next();
+      if (next.done)
+        throw new Error("Schedule completed before the third safe call was dispatched");
+      events.push(next.value);
+      thirdDispatched =
+        next.value.type === "batch_start" && next.value.toolCallIds.includes(ids[2]!);
+    }
+
+    const thirdProgress = iterator.next();
+    await thirdStartedGate;
+    expect(maxActive).toBe(2);
+    expect(active).toBeGreaterThanOrEqual(1);
+    releaseFirst();
+    const thirdStarted = await thirdProgress;
+    if (thirdStarted.done) throw new Error("Third safe call did not finish its dispatch group");
+    events.push(thirdStarted.value);
+    let completion: Awaited<ReturnType<typeof iterator.next>>;
+    do {
+      completion = await iterator.next();
+      if (!completion.done) events.push(completion.value);
+    } while (!completion.done);
+
+    expect(completion.value.map((result) => result.toolCallId)).toEqual(ids);
+    expect(completion.value.map((result) => result.output)).toEqual(["0", "1", "2"]);
+    expect(seenOffPeak).toEqual([true, true, true]);
+    expect(
+      events.filter((event) => event.type === "batch_start").map((event) => event.toolCallIds[0]),
+    ).toEqual(ids);
+  });
+
+  it("passes offPeakTurn through the legacy batch schedule path", async () => {
+    const sessionId = createSessionId("tool-schedule-offpeak");
+    const turnId = createTurnId("tool-schedule-offpeak-turn");
+    const traceContext = createRootTraceContext({ sessionId, turnId });
+    const registry = createToolRegistry();
+    let capturedOffPeak: boolean | undefined;
+    registry.register(
+      createContractToolEntry({
+        name: "OffPeakTool",
+        handler: async (_input, context) => {
+          capturedOffPeak = context.offPeakTurn;
+          return "ok";
+        },
+      }),
+    );
+    const executor = createToolExecutor({
+      emitEvent: async () => {},
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      turnId,
+      traceContext,
+    });
+    const id = createToolCallId("offpeak-call");
+    const calls = [{ id, input: {}, name: "OffPeakTool" }];
+    const schedule = new ToolScheduler().schedule([{ toolCallId: id, dependsOn: [] }]);
+    const iterator = executor.executeSchedule(calls, schedule, { offPeakTurn: true, traceContext });
+    while (!(await iterator.next()).done) {
+      // Consume batch events so the scheduled call runs.
+    }
+
+    expect(capturedOffPeak).toBe(true);
+  });
+
+  it("stops ready-queue admission on an unexpected turn stop and terminalizes pending calls once", async () => {
+    const sessionId = createSessionId("tool-ready-stop");
+    const turnId = createTurnId("tool-ready-stop-turn");
+    const traceContext = createRootTraceContext({ sessionId, turnId });
+    const registry = createToolRegistry();
+    registry.register(
+      createContractToolEntry({ name: "StopQueueTool", handler: async () => "ok" }),
+    );
+    const executor = createToolExecutor({
+      emitEvent: async () => {},
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      turnId,
+      traceContext,
+    });
+    const ids = [0, 1, 2].map((position) => createToolCallId(`stop-${position}`));
+    const calls = ids.map((id) => ({ id, input: {}, name: "StopQueueTool" }));
+    const schedule = new ToolScheduler({ maxConcurrency: 1 }).schedule(
+      ids.map((toolCallId) => ({
+        toolCallId,
+        dependsOn: [],
+        readOnly: true,
+        concurrentSafe: true,
+        destructive: false,
+        sideEffectScope: "none" as const,
+      })),
+    );
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const started: string[] = [];
+    vi.spyOn(executor, "executeBatch").mockImplementation(async ([call]) => {
+      started.push(call!.id);
+      if (call!.id === ids[0]) await firstGate;
+      return [
+        {
+          toolCallId: call!.id,
+          toolName: call!.name,
+          success: true,
+          output: "ok",
+          durationMs: 1,
+          startedAt: new Date(),
+          completedAt: new Date(),
+          ...(call!.id === ids[1]
+            ? { turnControl: { reason: "subagent_terminal" as const, stopTurnAfterResult: true } }
+            : {}),
+        } satisfies ToolExecutionResult,
+      ];
+    });
+    const iterator = executor.executeSchedule(calls, schedule, {
+      scheduling: "readyQueue",
+      maxConcurrency: 2,
+      traceContext,
+    });
+    await iterator.next();
+    await iterator.next();
+    const drain = iterator.next();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(started).toEqual(ids.slice(0, 2));
+    releaseFirst();
+    let next: Awaited<ReturnType<typeof iterator.next>>;
+    do {
+      next = await iterator.next();
+    } while (!next.done);
+
+    expect(next.value.map((result) => result.toolCallId)).toEqual(ids);
+    expect(next.value[2]?.error?.type).toBe(CoreErrorType.ToolCancelled);
+    expect(started).toEqual(ids.slice(0, 2));
+    await drain;
+  });
+
+  it("aborts ready-queue admission without running queued handlers and drains active calls", async () => {
+    const sessionId = createSessionId("tool-ready-abort");
+    const turnId = createTurnId("tool-ready-abort-turn");
+    const traceContext = createRootTraceContext({ sessionId, turnId });
+    const registry = createToolRegistry();
+    registry.register(
+      createContractToolEntry({ name: "AbortQueueTool", handler: async () => "ok" }),
+    );
+    const executor = createToolExecutor({
+      emitEvent: async () => {},
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      turnId,
+      traceContext,
+    });
+    const ids = [0, 1, 2].map((position) => createToolCallId(`abort-${position}`));
+    const calls = ids.map((id) => ({ id, input: {}, name: "AbortQueueTool" }));
+    const schedule = new ToolScheduler({ maxConcurrency: 1 }).schedule(
+      ids.map((toolCallId) => ({
+        toolCallId,
+        dependsOn: [],
+        readOnly: true,
+        concurrentSafe: true,
+        destructive: false,
+        sideEffectScope: "none" as const,
+      })),
+    );
+    const releases: Array<() => void> = [];
+    const started: string[] = [];
+    vi.spyOn(executor, "executeBatch").mockImplementation(async ([call]) => {
+      started.push(call!.id);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      return [
+        {
+          toolCallId: call!.id,
+          toolName: call!.name,
+          success: true,
+          output: "ok",
+          durationMs: 1,
+          startedAt: new Date(),
+          completedAt: new Date(),
+        } satisfies ToolExecutionResult,
+      ];
+    });
+    const controller = new AbortController();
+    const iterator = executor.executeSchedule(calls, schedule, {
+      signal: controller.signal,
+      scheduling: "readyQueue",
+      maxConcurrency: 2,
+      traceContext,
+    });
+    await iterator.next();
+    await iterator.next();
+    controller.abort();
+    const drain = iterator.next();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(started).toEqual(ids.slice(0, 1));
+    releases.forEach((release) => release());
+    let next = await drain;
+    while (!next.done) next = await iterator.next();
+
+    expect(next.value.map((result) => result.toolCallId)).toEqual(ids);
+    expect(next.value[2]?.error?.type).toBe(CoreErrorType.ToolCancelled);
+    expect(started).toEqual(ids.slice(0, 1));
+  });
+
+  it.each([
+    "missing-descriptor",
+    "mismatched-descriptor",
+    "missing-registry-entry",
+    "unknown-read-only",
+    "not-read-only",
+    "not-concurrent-safe",
+    "destructive",
+    "workspace-side-effect",
+    "approval",
+    "permission-approval",
+    "permission-side-effect",
+    "turn-control",
+    "hooks",
+  ])("keeps the original batch barrier for ready-queue fallback: %s", async (reason) => {
+    const sessionId = createSessionId("queue-fallback");
+    const turnId = createTurnId("queue-fallback-turn");
+    const registry = createToolRegistry();
+    const entry = createContractToolEntry({ name: "FallbackTool", handler: async () => "ok" });
+    const metadataOverrides: Record<string, Partial<ToolEntry["metadata"]>> = {
+      "unknown-read-only": { readOnly: undefined },
+      "not-read-only": { readOnly: false },
+      "not-concurrent-safe": { concurrentSafe: false },
+      destructive: { destructive: true },
+      "workspace-side-effect": { sideEffectScope: "workspace" },
+      approval: { needsApproval: true },
+      "turn-control": { stopTurnOnSuccess: true },
+    };
+    entry.metadata = { ...entry.metadata, ...metadataOverrides[reason] };
+    if (reason === "permission-approval")
+      entry.permission = { ...entry.permission, needsApproval: true };
+    if (reason === "permission-side-effect")
+      entry.permission = { ...entry.permission, sideEffectScope: "workspace" };
+    if (reason !== "missing-registry-entry") registry.register(entry);
+    const executor = createToolExecutor({
+      emitEvent: async () => {},
+      hookRunner: reason === "hooks" ? createInMemoryHookRunner() : undefined,
+      maxConcurrency: 2,
+      permissionService: new PermissionService(defaultPermissionConfig),
+      registry,
+      sessionId,
+      turnId,
+    });
+    const ids = [0, 1, 2].map((index) => createToolCallId(`fallback-${index}`));
+    const calls = ids.map((id) => ({ id, name: entry.metadata.name, input: {} }));
+    const schedule = new ToolScheduler({ maxConcurrency: 2 }).schedule(
+      ids.map((toolCallId) => ({
+        toolCallId,
+        dependsOn: [],
+        readOnly: true,
+        concurrentSafe: true,
+        destructive: false,
+        sideEffectScope: "none" as const,
+      })),
+    );
+    if (reason === "missing-descriptor") schedule.safeRunDescriptors = undefined;
+    if (reason === "mismatched-descriptor") schedule.safeRunDescriptors![0]!.toolCallIds.reverse();
+    const firstGate = Promise.withResolvers<void>();
+    const secondFinished = Promise.withResolvers<void>();
+    const started: string[] = [];
+    // 这里只隔离派发屏障；权限、Hook、超时和 handler 路径另由真实 executor 回归覆盖。
+    vi.spyOn(executor, "executeBatch").mockImplementation(async (batch) =>
+      Promise.all(
+        batch.map(async (call) => {
+          started.push(call.id);
+          if (call.id === ids[0]) await firstGate.promise;
+          if (call.id === ids[1]) secondFinished.resolve();
+          return {
+            toolCallId: call.id,
+            toolName: call.name,
+            success: true,
+            output: "ok",
+            durationMs: 0,
+            startedAt: new Date(),
+            completedAt: new Date(),
+          } satisfies ToolExecutionResult;
+        }),
+      ),
+    );
+    const iterator = executor.executeSchedule(calls, schedule, { scheduling: "readyQueue" });
+    const start = await iterator.next();
+    expect(start.value).toMatchObject({ type: "batch_start", toolCallIds: ids.slice(0, 2) });
+    const pending = iterator.next();
+    try {
+      await secondFinished.promise;
+      await nextTick();
+      expect(started).toEqual(ids.slice(0, 2));
+    } finally {
+      firstGate.resolve();
+    }
+    let next = await pending;
+    while (!next.done) next = await iterator.next();
+    expect(next.value.map((result) => result.toolCallId)).toEqual(ids);
+    expect(started).toEqual(ids);
+  });
+
+  it.each(["failure", "timeout"] as const)(
+    "continues ready-queue admission after an ordinary %s without leaking a slot",
+    async (outcome) => {
+      const sessionId = createSessionId("queue-error");
+      const turnId = createTurnId("queue-error-turn");
+      const registry = createToolRegistry();
+      let active = 0;
+      let peak = 0;
+      const handler = vi.fn(async (input: unknown, context: ToolExecutionContext) => {
+        active++;
+        peak = Math.max(peak, active);
+        try {
+          const position = (input as { position: number }).position;
+          if (position === 0) {
+            if (outcome === "failure") throw new Error("queue handler failed");
+            await new Promise<void>((resolve) => {
+              if (context.abortSignal.aborted) resolve();
+              else context.abortSignal.addEventListener("abort", () => resolve(), { once: true });
+            });
+          }
+          return String(position);
+        } finally {
+          active--;
+        }
+      });
+      registry.register(
+        createContractToolEntry({ name: "ErrorQueueTool", handler, timeoutMs: 10 }),
+      );
+      const executor = createToolExecutor({
+        emitEvent: async () => {},
+        maxConcurrency: 1,
+        permissionService: new PermissionService(defaultPermissionConfig),
+        registry,
+        sessionId,
+        turnId,
+      });
+      const ids = [0, 1, 2].map((index) => createToolCallId(`queue-error-${index}`));
+      const calls = ids.map((id, position) => ({
+        id,
+        name: "ErrorQueueTool",
+        input: { position },
+      }));
+      const schedule = new ToolScheduler({ maxConcurrency: 1 }).schedule(
+        ids.map((toolCallId) => ({
+          toolCallId,
+          dependsOn: [],
+          readOnly: true,
+          concurrentSafe: true,
+          destructive: false,
+          sideEffectScope: "none" as const,
+        })),
+      );
+      const iterator = executor.executeSchedule(calls, schedule, { scheduling: "readyQueue" });
+      let next = await iterator.next();
+      while (!next.done) next = await iterator.next();
+      expect(next.value.map((result) => result.toolCallId)).toEqual(ids);
+      expect(next.value.map((result) => result.success)).toEqual([false, true, true]);
+      expect(next.value[0]?.error).toMatchObject(
+        outcome === "timeout"
+          ? { type: CoreErrorType.ToolTimeout }
+          : { message: "queue handler failed" },
+      );
+      expect(handler).toHaveBeenCalledTimes(ids.length);
+      expect(peak).toBe(1);
+      expect(active).toBe(0);
+    },
+  );
 
   it("keeps every tool call bound to the executor Active Model", async () => {
     const sessionId = createSessionId("tool-model-ref");

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LogLevel } from "@zcode/contracts";
 import {
   LOG_CLEANUP_STARTUP_DELAY_MS,
@@ -17,6 +17,42 @@ import {
 } from "../src/storage/fs-fault-injection.js";
 
 describe("Node logging adapter", () => {
+  it("进程构建身份只安装一次，已创建的 child 与后续 factory 都继承且不能覆盖", async () => {
+    vi.resetModules();
+    const logging = await import("../src/logging/index.js");
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-log-identity-"));
+    try {
+      const child = logging
+        .createNodeLoggerFactory({ logDir })
+        .createLogger("runtime")
+        .child({ module: "tool" });
+      const identity = {
+        runtimeInstanceId: "instance-1",
+        runtimeVersion: null,
+        buildCommitId: null,
+        bundleSha256: null,
+        telemetrySchemaVersion: 6,
+      };
+      logging.installProcessLogIdentity(identity);
+      logging.installProcessLogIdentity({ ...identity, runtimeInstanceId: "instance-2" });
+      child.info("terminal summary", { event: "tool.completed", runtimeInstanceId: "wrong" });
+      logging
+        .createNodeLoggerFactory({ logDir })
+        .withContext({ sessionId: "session" })
+        .info("later factory");
+      const [file] = await readdir(logDir);
+      const entries = (await readFile(join(logDir, file!), "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      for (const entry of entries) expect(entry.context).toMatchObject(identity);
+      expect(entries[0].module).toBe("tool");
+      expect(entries[1].sessionId).toBe("session");
+    } finally {
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+
   it("生产等级保留 TTFT，使用异步写入并沿用脱敏", async () => {
     const logDir = await mkdtemp(join(tmpdir(), "zcode-ttft-"));
     try {

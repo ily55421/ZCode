@@ -1,16 +1,58 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   resetCapturedZCodeAgentTelemetryEnvForTest,
   sanitizeZCodeRuntimeEnvInPlace,
 } from "@zcode/shared";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { prepareZCodeTelemetryEnv } from "../src/telemetry-bootstrap.js";
 
 describe("prepareZCodeTelemetryEnv", () => {
   afterEach(() => {
     resetCapturedZCodeAgentTelemetryEnvForTest();
+  });
+
+  it("未构建源码启动记录 null 构建事实，terminal logger 继承同一 disabled identity", async () => {
+    vi.resetModules();
+    const root = await mkdtemp(join(tmpdir(), "zcode-bootstrap-identity-"));
+    try {
+      const bootstrap = await import("../src/telemetry-bootstrap.js");
+      const { createNodeLoggerFactory } = await import("@zcode/adapters/logging");
+      const env = {
+        ZCODE_LOG_DIR: root,
+        ZCODE_MODEL_TELEMETRY_ENABLED: "0",
+        ZCODE_BUILD_COMMIT_ID: "a".repeat(40),
+      };
+      const logger = createNodeLoggerFactory({ env })
+        .createLogger("terminal")
+        .child({ module: "runtime.tool" });
+      await bootstrap.prepareZCodeTelemetryEnv(env, {
+        cliVersion: "0.0.0",
+        buildCommitId: "b".repeat(40),
+      });
+      const identity = await bootstrap.prepareZCodeRuntimeIdentity(env);
+      logger.info("Tool terminal summary", { event: "tool.completed" });
+      const [file] = await readdir(root);
+      const entries = (await readFile(join(root, file!), "utf8"))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(entries.map((entry) => entry.event)).toEqual([
+        "cli.runtime.identity",
+        "tool.completed",
+      ]);
+      for (const entry of entries) expect(entry.context).toMatchObject(identity);
+      expect(identity).toMatchObject({
+        runtimeVersion: null,
+        buildCommitId: null,
+        bundleSha256: null,
+        telemetrySchemaVersion: 6,
+      });
+      expect(identity.runtimeInstanceId).toMatch(/^[0-9a-f-]{36}$/u);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("从进程捕获区异步准备 identity，但不把 OTLP 凭据写回业务 env", async () => {

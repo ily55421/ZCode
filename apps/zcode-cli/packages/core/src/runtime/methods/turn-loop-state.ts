@@ -85,6 +85,12 @@ export interface TurnRequestState {
 }
 
 export interface RegularTurnLoopState {
+  /** Loop 独占的一次性准备计时关闭点，实际 Model 调用边界消费。 */
+  finishRequestPreparation?: (
+    outcome: "completed" | "error" | "cancelled",
+    context?: TraceContext,
+  ) => void;
+  lastSettledToolBatchId?: string;
   offPeakExecutionId?: string;
   activeTurn?: ActiveTurnSteeringState;
   /** Host admission 显式传入的本轮 automation 身份；不能从持久 task metadata 推断。 */

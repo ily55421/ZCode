@@ -94,6 +94,8 @@ export async function executeToolCall(
   options?: ToolExecuteOptions,
 ): Promise<ToolExecutionResult> {
   const totalStartedAt = Date.now();
+  // 修复原因：同批调用可由不同物理 attempt 生成，整批 trace 不能覆盖生成时的请求归因。
+  if (toolCall.traceContext) options = { ...options, traceContext: toolCall.traceContext };
   const traceContext =
     options?.traceContext ??
     deps.traceContext ??
@@ -202,7 +204,8 @@ async function executeToolCallImpl(
   );
   if (lookup.cancelled) {
     const performance =
-      lookup.cancelled.performance ?? attachToolTerminalPerformance(lookup.cancelled, totalStartedAt);
+      lookup.cancelled.performance ??
+      attachToolTerminalPerformance(lookup.cancelled, totalStartedAt);
     logPreflightToolTerminal(
       deps,
       lookup.cancelled,
@@ -993,12 +996,8 @@ async function executeToolCallImpl(
             : { permissionWaitMs: perf.permissionWaitMs }),
           ...(perf?.preHookMs === undefined ? {} : { preHookMs: perf.preHookMs }),
           ...(perf?.handlerMs === undefined ? {} : { handlerMs: perf.handlerMs }),
-          ...(perf?.serializationMs === undefined
-            ? {}
-            : { serializationMs: perf.serializationMs }),
-          ...(perf?.artifactWriteMs === undefined
-            ? {}
-            : { artifactWriteMs: perf.artifactWriteMs }),
+          ...(perf?.serializationMs === undefined ? {} : { serializationMs: perf.serializationMs }),
+          ...(perf?.artifactWriteMs === undefined ? {} : { artifactWriteMs: perf.artifactWriteMs }),
           ...(perf?.postHookMs === undefined ? {} : { postHookMs: perf.postHookMs }),
           resultEventPublishMs,
           terminalDurationMs,

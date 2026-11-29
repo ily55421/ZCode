@@ -19,6 +19,13 @@ import type { RuntimeModelTextResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { isModelContextExceededError } from "../helpers/index.js";
 
+// executor 终态经过 appendEvent，但不都进入模型循环局部 events 数组。
+// 这里只保留已接受事件的去重投影，在回合结算时释放，避免漏记或重复计数。
+const acceptedTurnToolEvents = new WeakMap<
+  AgentRuntimeInternal,
+  Map<string, { scheduled: Set<string>; errors: Set<string> }>
+>();
+
 type ModelUsageQuerySource =
   | "main_turn"
   | "compact"
@@ -142,8 +149,12 @@ export async function recordTurnUsageFact(
   );
   const firstModelStartAt = modelRequests[0]?.timestamp.getTime();
   const firstTokenAt = firstModelTokenAt(input.events, 0);
-  const toolScheduledIds = new Set<string>();
-  const toolErrorIds = new Set<string>();
+  const acceptedByTurn = acceptedTurnToolEvents.get(runtime);
+  const accepted = acceptedByTurn?.get(input.turnId);
+  acceptedByTurn?.delete(input.turnId);
+  if (acceptedByTurn?.size === 0) acceptedTurnToolEvents.delete(runtime);
+  const toolScheduledIds = new Set<string>(accepted?.scheduled);
+  const toolErrorIds = new Set<string>(accepted?.errors);
   for (const event of input.events) {
     if (event.type === SessionEventType.ToolCallScheduled) {
       const payload = event.payload as { toolCallId?: string };
@@ -212,6 +223,26 @@ export async function recordToolUsageFromEvent(
   const toolCallId = stringValue(payload.toolCallId);
   if (!toolCallId) return;
 
+  const turnId = event.turnId ?? traceContext.turnId;
+  if (
+    turnId &&
+    (event.type === SessionEventType.ToolCallScheduled ||
+      event.type === SessionEventType.ToolCallError)
+  ) {
+    let byTurn = acceptedTurnToolEvents.get(runtime);
+    if (!byTurn) {
+      byTurn = new Map();
+      acceptedTurnToolEvents.set(runtime, byTurn);
+    }
+    let accepted = byTurn.get(turnId);
+    if (!accepted) {
+      accepted = { scheduled: new Set(), errors: new Set() };
+      byTurn.set(turnId, accepted);
+    }
+    if (event.type === SessionEventType.ToolCallScheduled) accepted.scheduled.add(toolCallId);
+    else accepted.errors.add(toolCallId);
+  }
+
   const toolName = stringValue(payload.toolName) ?? "unknown";
   const metadata = runtime.registry.get(toolName)?.metadata;
   const startedAt = event.timestamp.getTime();
@@ -232,8 +263,8 @@ export async function recordToolUsageFromEvent(
     if (event.type === SessionEventType.ToolCallScheduled) {
       await usageStore.upsertToolUsage({
         ...base,
+        // scheduled 尚不能证明是否需要审批；未知保留为空，由权限事件写入事实。
         status: "running",
-        approvalStatus: "none",
       });
       return;
     }

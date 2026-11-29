@@ -88,6 +88,32 @@ function createMainOnlyConfigResult() {
 }
 
 describe("resolveAppRuntimeConfig", () => {
+  it("forwards tool scheduling with explicit runtime override and unchanged concurrency", () => {
+    const configResult = createConfigResult();
+    configResult.config.toolConcurrency = { maxConcurrency: 3, scheduling: "readyQueue" };
+    const input = {
+      cliStorageRoot: "/tmp/zcode-cli",
+      configResult,
+      options: {},
+      subagentOutputRootDir: "/tmp/zcode-cli/agents",
+      workingDirectory,
+    };
+    expect(resolveAppRuntimeConfig(input).runtimeConfig.toolConcurrency).toEqual({
+      maxConcurrency: 3,
+      scheduling: "readyQueue",
+    });
+    expect(
+      resolveAppRuntimeConfig({
+        ...input,
+        options: { runtimeConfig: { toolConcurrency: { scheduling: "batch" } } },
+      }).runtimeConfig.toolConcurrency,
+    ).toEqual({ maxConcurrency: 3, scheduling: "batch" });
+    expect(
+      resolveAppRuntimeConfig({ ...input, configResult: createConfigResult() }).runtimeConfig
+        .toolConcurrency,
+    ).toEqual({ maxConcurrency: 10, scheduling: "batch" });
+  });
+
   it.each([undefined, [], ["/workspace/backend", "C:\\work\\shared folder"]])(
     "passes the current additional directories into runtime context: %j",
     (additionalDirectories) => {

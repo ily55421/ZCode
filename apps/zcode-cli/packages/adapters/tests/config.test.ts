@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { ConfigKey, ConfigScope } from "@zcode/contracts";
 import type { Logger, LoggerFactory } from "@zcode/contracts";
 import { withFileLock } from "@zcode/shared/node";
 import {
   createConfig,
+  createConfigPort,
   createConfigWithPluginMigrations,
   resolveWorkspaceStorageDir,
   updateUiLocaleInFileConfig,
 } from "../src/config/index.js";
 import { parseEnvConfig } from "../src/config/env-config.adapter.js";
+import { parseConfigFileToRuntimePatchWithDiagnostics } from "../src/config/schema.js";
 import {
   addSuppressedBuiltinInFileConfig,
   loadFileConfig,
@@ -47,6 +50,63 @@ function captureConfigLogger() {
 }
 
 describe("config adapters", () => {
+  it("keeps tool scheduling opt-in and supports explicit runtime rollback", () => {
+    const port = createConfigPort();
+    expect(port.getAll().toolConcurrency).toEqual({ maxConcurrency: 10, scheduling: "batch" });
+    port.merge(
+      { toolConcurrency: { scheduling: "readyQueue", maxConcurrency: 2 } },
+      ConfigScope.User,
+    );
+    expect(port.getAll().toolConcurrency).toEqual({ maxConcurrency: 2, scheduling: "readyQueue" });
+    port.merge({ toolConcurrency: { scheduling: "batch" } }, ConfigScope.Cli);
+    expect(port.get(ConfigKey.ToolConcurrencyScheduling)).toBe("batch");
+    expect(port.getAll().toolConcurrency.maxConcurrency).toBe(2);
+  });
+
+  it("keeps explicit CLI tool scheduling above user configuration", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-scheduling-config-"));
+    const userConfigPath = join(root, "user.json");
+    try {
+      await writeFile(
+        userConfigPath,
+        JSON.stringify({ toolConcurrency: { maxConcurrency: 2, scheduling: "readyQueue" } }),
+      );
+      expect(createConfig({ env: {}, userConfigPath }).config.toolConcurrency).toEqual({
+        maxConcurrency: 2,
+        scheduling: "readyQueue",
+      });
+      expect(
+        createConfig({
+          env: {},
+          userConfigPath,
+          cliOverrides: { toolConcurrency: { scheduling: "batch" } },
+        }).config.toolConcurrency,
+      ).toEqual({ maxConcurrency: 2, scheduling: "batch" });
+      expect(
+        createConfig({
+          env: {},
+          userConfigPath,
+          cliOverrides: { toolConcurrency: { maxConcurrency: 1 } },
+        }).config.toolConcurrency,
+      ).toEqual({ maxConcurrency: 1, scheduling: "readyQueue" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("validates user tool scheduling while project files cannot activate the experiment", () => {
+    const value = { toolConcurrency: { maxConcurrency: 2, scheduling: "readyQueue" } };
+    expect(parseConfigFileToRuntimePatchWithDiagnostics(value).config.toolConcurrency).toEqual(
+      value.toolConcurrency,
+    );
+    expect(
+      parseConfigFileToRuntimePatchWithDiagnostics(value, "project").config.toolConcurrency,
+    ).toBeUndefined();
+    expect(() =>
+      parseConfigFileToRuntimePatchWithDiagnostics({ toolConcurrency: { scheduling: "unknown" } }),
+    ).toThrow();
+  });
+
   it("resets legacy visualize flags per config once and preserves later opt-in", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-visualize-migration-"));
     const userConfigPath = join(root, "user.json");

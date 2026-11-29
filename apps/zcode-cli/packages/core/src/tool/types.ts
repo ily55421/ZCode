@@ -651,6 +651,8 @@ export interface ToolBatchResult {
 // -----------------------------------------------
 
 export interface ExecutableToolCall {
+  /** 生成调用时的不可变请求快照；只用于 executor 日志和事件归因。 */
+  traceContext?: TraceContext;
   modelCallWrapper?: ModelCallWrapper;
   id: string;
   name: string;

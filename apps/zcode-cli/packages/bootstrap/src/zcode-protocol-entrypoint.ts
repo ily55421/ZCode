@@ -69,7 +69,11 @@ import { ZCodeProtocolNdjsonConnection } from "./zcode-protocol/transport.js";
 import { cleanupProtocolRuntime } from "./zcode-protocol/runtime-cleanup.js";
 import { startProtocolResourceSampler } from "./zcode-protocol/resource-sampler.js";
 import { acquireProtocolStartupResource } from "./zcode-protocol/startup-resource.js";
-import { prepareZCodeTelemetryEnv, shutdownZCodeTelemetry } from "./telemetry-bootstrap.js";
+import {
+  prepareZCodeRuntimeIdentity,
+  prepareZCodeTelemetryEnv,
+  shutdownZCodeTelemetry,
+} from "./telemetry-bootstrap.js";
 import type { ZCodeProcessResourceSampler } from "./process-resource-sampler.js";
 
 export function applyProtocolPresentationSurface(
@@ -115,6 +119,7 @@ export async function runZCodeProtocolAgent(
     return;
   }
   const startupStartedAt = startupNow();
+  await prepareZCodeRuntimeIdentity(options.env);
   const presentationSurface = options.presentationSurface ?? "terminal";
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;

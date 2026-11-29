@@ -305,17 +305,34 @@ export async function upsertToolUsage(db: DatabaseSync, input: ToolUsageRecord):
         side_effect_scope = coalesce(excluded.side_effect_scope, tool_usage.side_effect_scope),
         read_only = coalesce(excluded.read_only, tool_usage.read_only),
         destructive = coalesce(excluded.destructive, tool_usage.destructive),
-        approval_status = coalesce(excluded.approval_status, tool_usage.approval_status),
+        approval_status = case
+          when excluded.approval_status is null then tool_usage.approval_status
+          when excluded.approval_status = 'none'
+            and tool_usage.approval_status in ('requested', 'allowed', 'denied')
+            then tool_usage.approval_status
+          else excluded.approval_status
+        end,
         status = case
           when tool_usage.status in ('completed', 'error', 'cancelled') and excluded.status = 'running'
             then tool_usage.status
           else excluded.status
         end,
         started_at = min(tool_usage.started_at, excluded.started_at),
-        first_output_at = coalesce(tool_usage.first_output_at, excluded.first_output_at),
+        -- 回放可能先到较晚进度、再补更早事件；两列必须由同一组最早事实收敛。
+        first_output_at = case
+          when tool_usage.first_output_at is null then excluded.first_output_at
+          when excluded.first_output_at is null then tool_usage.first_output_at
+          else min(tool_usage.first_output_at, excluded.first_output_at)
+        end,
         completed_at = coalesce(excluded.completed_at, tool_usage.completed_at),
         duration_ms = coalesce(excluded.duration_ms, tool_usage.duration_ms),
-        time_to_first_output_ms = coalesce(excluded.time_to_first_output_ms, tool_usage.time_to_first_output_ms),
+        time_to_first_output_ms = (
+          case
+            when tool_usage.first_output_at is null then excluded.first_output_at
+            when excluded.first_output_at is null then tool_usage.first_output_at
+            else min(tool_usage.first_output_at, excluded.first_output_at)
+          end
+        ) - min(tool_usage.started_at, excluded.started_at),
         exit_code = coalesce(excluded.exit_code, tool_usage.exit_code),
         output_bytes = max(tool_usage.output_bytes, excluded.output_bytes),
         stdout_bytes = max(tool_usage.stdout_bytes, excluded.stdout_bytes),
@@ -348,7 +365,7 @@ function toolUsageValues(input: ToolUsageRecord): SQLInputValue[] {
     input.firstOutputAt ?? null,
     input.completedAt ?? null,
     input.durationMs ?? null,
-    input.timeToFirstOutputMs ?? null,
+    input.firstOutputAt == null ? null : input.firstOutputAt - input.startedAt,
     input.exitCode ?? null,
     integer(input.outputBytes),
     integer(input.stdoutBytes),

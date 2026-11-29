@@ -182,6 +182,8 @@ class ConfigStore {
     if (config.toolConcurrency) {
       if (config.toolConcurrency.maxConcurrency !== undefined)
         this.set(ConfigKey.ToolConcurrencyMax, config.toolConcurrency.maxConcurrency, scope);
+      if (config.toolConcurrency.scheduling !== undefined)
+        this.set(ConfigKey.ToolConcurrencyScheduling, config.toolConcurrency.scheduling, scope);
     }
     if (config.modelAnomalyGuard) {
       const previous = this.get(ConfigKey.ModelAnomalyGuard) ?? DefaultConfig.modelAnomalyGuard;
@@ -325,6 +327,9 @@ export class ConfigPortImpl implements ConfigPort {
         maxConcurrency:
           this.store.get(ConfigKey.ToolConcurrencyMax) ??
           DefaultConfig.toolConcurrency.maxConcurrency,
+        scheduling:
+          this.store.get(ConfigKey.ToolConcurrencyScheduling) ??
+          DefaultConfig.toolConcurrency.scheduling,
       },
       modelAnomalyGuard:
         this.store.get(ConfigKey.ModelAnomalyGuard) ?? DefaultConfig.modelAnomalyGuard,
@@ -435,6 +440,8 @@ function getDefaultValue(key: ConfigKey): unknown {
       return defaults.logging.format;
     case ConfigKey.ToolConcurrencyMax:
       return defaults.toolConcurrency.maxConcurrency;
+    case ConfigKey.ToolConcurrencyScheduling:
+      return defaults.toolConcurrency.scheduling;
     case ConfigKey.ModelAnomalyGuard:
       return defaults.modelAnomalyGuard;
     case ConfigKey.Hooks:

@@ -50,6 +50,7 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
     // 生效规则，另行决定：docs/issues/config-merge-legacy/01-nested-fields-replaced-by-higher-layer.md。
     const previousSkillOverrides = result.skillOverrides;
     const previousCommandOverrides = result.commandOverrides;
+    const previousToolConcurrency = result.toolConcurrency;
     Object.assign(result, config);
 
     // Deep merge nested objects
@@ -142,7 +143,8 @@ export function mergeConfigs(...configs: PrioritizedConfig[]): RuntimeConfigPatc
       result.logging = { ...result.logging, ...config.logging };
     }
     if (config.toolConcurrency) {
-      result.toolConcurrency = { ...result.toolConcurrency, ...config.toolConcurrency };
+      // 修复原因：Object.assign 已覆盖旧对象；单独切换调度模式不能丢失原并发上限并意外放大并发。
+      result.toolConcurrency = { ...previousToolConcurrency, ...config.toolConcurrency };
     }
     if (config.modelAnomalyGuard) {
       result.modelAnomalyGuard = {

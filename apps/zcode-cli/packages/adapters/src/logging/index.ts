@@ -29,6 +29,27 @@ import {
 } from "./serialize.js";
 import { maybeThrowStorageFsFault } from "../storage/fs-fault-injection.js";
 
+export interface ProcessLogIdentity {
+  readonly runtimeInstanceId: string;
+  readonly runtimeVersion: string | null;
+  readonly buildCommitId: string | null;
+  readonly bundleSha256: string | null;
+  readonly telemetrySchemaVersion: number;
+}
+
+let processLogIdentity: Readonly<ProcessLogIdentity> | undefined;
+
+/** Bootstrap 唯一写入；只允许不可变的 CLI 进程事实，不承载 Session 或任务状态。 */
+export function installProcessLogIdentity(identity: ProcessLogIdentity): void {
+  processLogIdentity ??= Object.freeze({
+    runtimeInstanceId: identity.runtimeInstanceId,
+    runtimeVersion: identity.runtimeVersion,
+    buildCommitId: identity.buildCommitId,
+    bundleSha256: identity.bundleSha256,
+    telemetrySchemaVersion: identity.telemetrySchemaVersion,
+  });
+}
+
 let reportedTtftDrops = 0;
 const localTtftLogs = createLocalTtftLogQueue(async (entries, dropped) => {
   const files = new Map<string, string>();
@@ -145,7 +166,8 @@ export class NodeFileLogger implements Logger {
       return;
     }
 
-    const mergedContext = { ...this.defaultContext, ...context };
+    // 身份在写入时继承，确保遥测准备前创建的 factory/child 也能关联终态摘要。
+    const mergedContext = { ...this.defaultContext, ...context, ...processLogIdentity };
     const entry = this.createEntry(level, message, mergedContext, error);
     const serialized = toSerializableEntry(entry, this.redactor);
     const line = JSON.stringify(serialized);

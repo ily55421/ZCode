@@ -185,6 +185,13 @@ async function runModelBackedTurnStepImpl(
     },
   });
 
+  // 修复原因：span 与 adapter 的随机逻辑 ID 原先各自生成，无法跨重试关联同一次 core 请求。
+  modelTraceContext.stepId = assistantMessageId;
+  modelTraceContext.logicalCallId = crypto.randomUUID();
+  // 一个模型响应生成的整批结果共用 ID；流中执行前分配，不改变 executor 的调度分组。
+  modelTraceContext.batchId = crypto.randomUUID();
+  delete modelTraceContext.requestId;
+
   this.logModelRequestSteeringContext({
     activeTurn: state.activeTurn,
     drained: options.drainedSteerForNextRequest,
@@ -231,6 +238,7 @@ async function runModelBackedTurnStepImpl(
     model,
     toolSearch: options.toolSearch,
     traceContext: modelTraceContext,
+    getRequestId: () => latestModelRequestId,
   });
   const networkEventStartIndex = state.events.length;
   let latestStreamSnapshot: RuntimeModelStreamSnapshot = { reasoning: [], text: "" };
@@ -275,6 +283,7 @@ async function runModelBackedTurnStepImpl(
         latestStreamSnapshot = snapshot;
       },
       onModelNetworkStatus: recordModelNetworkStatus,
+      onModelInvocation: () => state.finishRequestPreparation?.("completed", modelTraceContext),
       querySource,
       onStreamReasoningDelta: (text) => streamingToolCoordinator.recordReasoningDelta(text),
       onStreamTextDelta: (text) => streamingToolCoordinator.recordTextDelta(text),
@@ -892,6 +901,7 @@ async function runModelBackedTurnStepImpl(
     result,
     toolCalls: executableToolCalls,
     streamedToolResults,
+    toolTraceContexts: streamingToolCoordinator.toolTraceContexts,
   });
   return toolStepResult;
 }

@@ -25,17 +25,16 @@ export async function recordToolUsageFromResult(
       sideEffectScope: metadata?.sideEffectScope,
       readOnly: metadata?.readOnly,
       destructive: metadata?.destructive,
-      approvalStatus: "none",
-      status: result.success ? "completed" : "error",
+      // 审批和首输出只由实际生命周期事件提供；完成时间不代表首次输出，
+      // 结果路径写 none 还会覆盖先前 requested/allowed/denied 的审批事实。
+      status: result.success ? "completed" : errorType?.includes("cancel") ? "cancelled" : "error",
       startedAt: result.startedAt.getTime(),
-      firstOutputAt: result.completedAt.getTime(),
       completedAt: result.completedAt.getTime(),
       durationMs: result.durationMs,
       exitCode:
         result.performance?.detail?.kind === "command"
           ? result.performance.detail.command.exitCode
           : undefined,
-      timeToFirstOutputMs: result.completedAt.getTime() - result.startedAt.getTime(),
       outputBytes,
       truncated: result.serialization?.truncated,
       retryCount: 0,

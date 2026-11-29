@@ -53,11 +53,13 @@ export function createStreamingToolCoordinator(
     model: Model;
     toolSearch?: ToolSearchExecutionContext;
     traceContext: TraceContext;
+    getRequestId?: () => string | undefined;
   },
 ) {
   const abortController = new AbortController();
   const handles = new Map<string, Promise<StreamedToolExecutionResult | undefined>>();
   const acceptedToolCalls = new Map<string, { call: ToolCall; error?: Error }>();
+  const toolTraceContexts = new Map<string, TraceContext>();
   let discardedReasoningBytes = 0;
   let discardedTextBytes = 0;
 
@@ -69,6 +71,12 @@ export function createStreamingToolCoordinator(
     if (accepted) return accepted;
     const admission = resolveDeferredToolCall(toolCall, options.toolSearch, runtime.registry);
     acceptedToolCalls.set(toolCall.id, admission);
+    // 修复原因：后续 attempt 会覆盖 latest requestId；在生成边界取快照，不能让已执行工具被重归因。
+    const requestId = options.getRequestId?.();
+    toolTraceContexts.set(toolCall.id, {
+      ...options.traceContext,
+      ...(requestId ? { requestId } : {}),
+    });
     return admission;
   };
 
@@ -125,11 +133,13 @@ export function createStreamingToolCoordinator(
       },
       streamedToolResults: settlement.streamedToolResults,
       toolCalls: settlement.toolCalls,
+      toolTraceContexts,
     });
     state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
   };
 
   return {
+    toolTraceContexts: toolTraceContexts as ReadonlyMap<string, TraceContext>,
     admit: (toolCall: ModelToolCall) => admit(toolCall).call,
     accept(toolCall: ModelToolCall) {
       // 保留 runtime admission 后的空名，使正常 finish 走 registry miss，断流则保留 synthetic interrupted error。
@@ -145,7 +155,7 @@ export function createStreamingToolCoordinator(
         model: options.model,
         toolSearch: options.toolSearch,
         toolCall: acceptedCall,
-        traceContext: options.traceContext,
+        traceContext: toolTraceContexts.get(acceptedCall.id)!,
       }).catch(async (error) => {
         runtime.logger?.warn("Streaming tool execution fell back to end-of-stream execution", {
           error: error instanceof Error ? error.message : String(error),

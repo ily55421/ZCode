@@ -6,8 +6,12 @@ import {
   type ModelInputMessage,
   type SessionStorePort,
   type ToolArtifactStorePort,
+  type Logger,
+  type LogContext,
+  getCurrentModelInvocationContext,
 } from "@zcode/contracts";
 import { createToolRegistry } from "../src/tool/registry.js";
+import type { AgentRuntimeInternal } from "../src/runtime/internal.js";
 import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 import { createTestModelFactory } from "./test-runtime-model.js";
@@ -21,7 +25,14 @@ const INTERRUPTED_RESULT = "[Tool execution was interrupted before resume]";
 type Failure = "part" | "media" | "usage";
 
 function createFixture(
-  options: { failure?: Failure; image?: boolean; blockSiblings?: boolean } = {},
+  options: {
+    failure?: Failure;
+    image?: boolean;
+    blockSiblings?: boolean;
+    blockSettlement?: boolean;
+    blockFirstHandler?: boolean;
+    scheduling?: "batch" | "readyQueue";
+  } = {},
 ) {
   const sessionId = createSessionId("tool-result-settlement");
   const failure = new Error(`injected ${options.failure} persistence failure`);
@@ -31,8 +42,27 @@ function createFixture(
       return null;
     },
   };
+  const logs: LogContext[] = [];
+  const logger: Logger = {
+    debug: (_message, context) => {
+      if (context) logs.push(context);
+    },
+    info: (_message, context) => {
+      if (context) logs.push(context);
+    },
+    warn: (_message, context) => {
+      if (context) logs.push(context);
+    },
+    error: () => undefined,
+    child: () => logger,
+  };
+  const settlementStarted = Promise.withResolvers<void>();
+  const releaseSettlement = Promise.withResolvers<void>();
+  const invocationContexts: ReturnType<typeof getCurrentModelInvocationContext>[] = [];
   const eventStore = createTestSessionEventStore();
   const firstCompleted = Promise.withResolvers<void>();
+  const secondCompleted = Promise.withResolvers<void>();
+  const releaseFirstHandler = Promise.withResolvers<void>();
   const siblingsStarted = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   const requests: Array<readonly ModelInputMessage[]> = [];
   const registry = createToolRegistry();
@@ -40,6 +70,15 @@ function createFixture(
   let injectFailure = Boolean(options.failure);
   const savePart = store.savePart.bind(store);
   store.savePart = async (part: MessagePart) => {
+    if (
+      options.blockSettlement &&
+      part.type === "tool" &&
+      part.callID === CALL_IDS[0] &&
+      part.state.status === "completed"
+    ) {
+      settlementStarted.resolve();
+      await releaseSettlement.promise;
+    }
     if (
       injectFailure &&
       options.failure === "part" &&
@@ -65,6 +104,11 @@ function createFixture(
       (event.payload as { toolCallId?: string }).toolCallId === CALL_IDS[0]
     )
       firstCompleted.resolve();
+    if (
+      event.type === SessionEventType.ToolCallResult &&
+      (event.payload as { toolCallId?: string }).toolCallId === CALL_IDS[1]
+    )
+      secondCompleted.resolve();
     return stored;
   });
   const writeArtifact = vi.fn<ToolArtifactStorePort["writeToolResultArtifact"]>(
@@ -93,6 +137,7 @@ function createFixture(
   };
   const handlers = CALL_IDS.map((id, index) => {
     const handler = vi.fn(async (_input, context) => {
+      if (options.blockFirstHandler && index === 0) await releaseFirstHandler.promise;
       if (options.blockSiblings && index > 0) {
         siblingsStarted[index - 1]!.resolve();
         await new Promise<void>((_resolve, reject) => {
@@ -127,6 +172,7 @@ function createFixture(
   });
   const modelFactory = createTestModelFactory({
     async generateText(request) {
+      invocationContexts.push(getCurrentModelInvocationContext());
       requests.push(structuredClone(request.messages));
       if (requests.length === 1)
         return {
@@ -141,8 +187,16 @@ function createFixture(
   const buildRuntime = (events = eventStore) =>
     createTestAgentRuntime(
       sessionId,
-      { mode: "yolo", modelStreaming: "off", titleGeneration: { enabled: false } },
       {
+        mode: "yolo",
+        modelStreaming: "off",
+        titleGeneration: { enabled: false },
+        ...(options.blockFirstHandler
+          ? { toolConcurrency: { maxConcurrency: 2, scheduling: options.scheduling } }
+          : {}),
+      },
+      {
+        logger,
         eventStore: events,
         sessionStore: store as unknown as SessionStorePort,
         artifactStore,
@@ -152,6 +206,12 @@ function createFixture(
     );
   return {
     runtime: buildRuntime(),
+    logs,
+    invocationContexts,
+    settlementStarted,
+    releaseSettlement,
+    secondCompleted,
+    releaseFirstHandler,
     requests,
     handlers,
     failure,
@@ -215,6 +275,132 @@ function pairedResults(messages: readonly ModelInputMessage[]) {
 }
 
 describe("runtime tool result settlement", () => {
+  it.each([undefined, "batch", "readyQueue"] as const)(
+    "keeps result pairing and only replenishes runtime slots for %s scheduling",
+    async (scheduling) => {
+      const fixture = createFixture({ blockFirstHandler: true, scheduling });
+      const turn = fixture.runtime.executeTurn("run tools");
+      try {
+        await fixture.secondCompleted.promise;
+        if (scheduling === "readyQueue") {
+          await vi.waitFor(() => expect(fixture.handlers[2]).toHaveBeenCalledOnce());
+        } else {
+          expect(fixture.handlers[2]).not.toHaveBeenCalled();
+        }
+      } finally {
+        fixture.releaseFirstHandler.resolve();
+        await turn;
+      }
+      expect(pairedResults(fixture.requests[1]!).map((result) => result.content)).toEqual(OUTPUTS);
+      expect(await fixture.durableCallIds()).toEqual({ anchors: CALL_IDS, committed: CALL_IDS });
+    },
+  );
+
+  it("measures the complete blocked settlement once and keeps request preparation separate", async () => {
+    let now = 10;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      const fixture = createFixture({ blockSettlement: true });
+      const turn = fixture.runtime.executeTurn("run tools");
+      await fixture.settlementStarted.promise;
+      expect(fixture.logs.filter((log) => log.event === "tool.results.settlement")).toHaveLength(0);
+      expect(fixture.requests).toHaveLength(1);
+      now = 90;
+      fixture.releaseSettlement.resolve();
+      await turn;
+      const summaries = fixture.logs.filter((log) => log.event === "tool.results.settlement");
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({
+        outcome: "completed",
+        toolResultsSettlementMs: 80,
+        batchId: expect.any(String),
+        stepId: expect.any(String),
+        logicalCallId: expect.any(String),
+      });
+      const preparations = fixture.logs.filter((log) => log.event === "model.request.preparation");
+      expect(preparations).toHaveLength(2);
+      expect(preparations[1]).toMatchObject({
+        outcome: "completed",
+        nextRequestPreparationMs: 0,
+        previousBatchId: summaries[0]!.batchId,
+      });
+      expect(fixture.invocationContexts[0]?.modelCall?.logicalCallId).toBe(
+        summaries[0]!.logicalCallId,
+      );
+      expect(fixture.invocationContexts[1]?.modelCall?.logicalCallId).not.toBe(
+        summaries[0]!.logicalCallId,
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each(["error", "cancelled"] as const)(
+    "times blocked preparation ending in %s without invoking the provider",
+    async (outcome) => {
+      const fixture = createFixture();
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const controller = new AbortController();
+      const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+      vi.spyOn(internal, "initializeMcp").mockImplementationOnce(async () => {
+        started.resolve();
+        await release.promise;
+        throw new Error("preparation failed");
+      });
+      const turn = fixture.runtime.executeTurn("run tools", undefined, {
+        abortSignal: controller.signal,
+      });
+      const rejected = expect(turn).rejects.toBeDefined();
+      await started.promise;
+      expect(fixture.logs.filter((log) => log.event === "model.request.preparation")).toHaveLength(
+        0,
+      );
+      if (outcome === "cancelled") controller.abort();
+      release.resolve();
+      await rejected;
+      expect(fixture.requests).toHaveLength(0);
+      expect(fixture.logs.filter((log) => log.event === "model.request.preparation")).toEqual([
+        expect.objectContaining({ outcome, nextRequestPreparationMs: expect.any(Number) }),
+      ]);
+    },
+  );
+
+  it("reports cancellation only after blocked settlement closes", async () => {
+    const fixture = createFixture({ blockSettlement: true });
+    const controller = new AbortController();
+    const turn = fixture.runtime.executeTurn("run tools", undefined, {
+      abortSignal: controller.signal,
+    });
+    const rejected = expect(turn).rejects.toBeDefined();
+    await fixture.settlementStarted.promise;
+    controller.abort();
+    fixture.releaseSettlement.resolve();
+    await rejected;
+    expect(fixture.logs.filter((log) => log.event === "tool.results.settlement")).toEqual([
+      expect.objectContaining({
+        outcome: "cancelled",
+        toolResultsSettlementMs: expect.any(Number),
+      }),
+    ]);
+    expect(fixture.requests).toHaveLength(1);
+  });
+
+  it.each<Failure>(["part", "media", "usage"])(
+    "reports %s settlement failure once",
+    async (failure) => {
+      const fixture = createFixture({ failure, image: failure === "media" });
+      await expect(fixture.runtime.executeTurn("run tools")).rejects.toBeDefined();
+      const summaries = fixture.logs.filter((log) => log.event === "tool.results.settlement");
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).toMatchObject({
+        outcome: "error",
+        toolResultsSettlementMs: expect.any(Number),
+      });
+      expect(fixture.requests).toHaveLength(1);
+    },
+  );
+
   it.each<Failure>(["part", "media", "usage"])(
     "retains the whole batch after %s persistence fails",
     async (failure) => {

@@ -24,6 +24,11 @@ export interface TraceContext {
    */
   rootSessionId?: SessionId;
   turnId?: TurnId;
+  /** 仅日志/trace 关联；不能用作 metric labels。物理请求 ID 由 adapter 提供。 */
+  stepId?: string;
+  logicalCallId?: string;
+  requestId?: string;
+  batchId?: string;
   attributes?: Record<string, string | number | boolean>;
 }
 
@@ -235,6 +240,10 @@ export function createChildTraceContext(
       ? { rootSessionId: options.rootSessionId ?? parent.rootSessionId }
       : {}),
     turnId: options.turnId ?? parent.turnId,
+    ...(parent.stepId ? { stepId: parent.stepId } : {}),
+    ...(parent.logicalCallId ? { logicalCallId: parent.logicalCallId } : {}),
+    ...(parent.requestId ? { requestId: parent.requestId } : {}),
+    ...(parent.batchId ? { batchId: parent.batchId } : {}),
     attributes: {
       ...parent.attributes,
       ...options.attributes,
@@ -251,5 +260,9 @@ export function traceContextToLogContext(context: TraceContext): LogContext {
     sessionId: context.sessionId,
     turnId: context.turnId,
     ...context.attributes,
+    ...(context.stepId ? { stepId: context.stepId } : {}),
+    ...(context.logicalCallId ? { logicalCallId: context.logicalCallId } : {}),
+    ...(context.requestId ? { requestId: context.requestId } : {}),
+    ...(context.batchId ? { batchId: context.batchId } : {}),
   };
 }
