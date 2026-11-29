@@ -1,5 +1,5 @@
 import { resolveDeferredToolCall } from "../../tool/deferred-call.js";
-import type { ToolSearchExecutionContext } from "@zcode/contracts";
+import { traceContextToLogContext, type ToolSearchExecutionContext } from "@zcode/contracts";
 import { TurnMachineImpl, createPartId } from "../deps.js";
 import type {
   MessageId,
@@ -40,6 +40,7 @@ import {
   hasOrderedAssistantHistoryBlocks,
   type AssistantHistoryBlock,
 } from "../../agent/message-history.js";
+import { observeRuntimeStage } from "./usage-observability.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
 
 const STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS = 250;
@@ -60,6 +61,7 @@ export function createStreamingToolCoordinator(
   const handles = new Map<string, Promise<StreamedToolExecutionResult | undefined>>();
   const acceptedToolCalls = new Map<string, { call: ToolCall; error?: Error }>();
   const toolTraceContexts = new Map<string, TraceContext>();
+  const loggedAdmissions = new Set<string>();
   let discardedReasoningBytes = 0;
   let discardedTextBytes = 0;
 
@@ -147,7 +149,30 @@ export function createStreamingToolCoordinator(
       if (normalizedToolCall.providerExecuted) return;
       const admission = admit(normalizedToolCall);
       const acceptedCall = admission.call;
-      if (admission.error || !shouldExecuteToolDuringStream(runtime, acceptedCall)) return;
+      const reason = admission.error
+        ? "admission_error"
+        : streamingToolExecutionReason(runtime, acceptedCall);
+      const eligible = reason === "eligible";
+      if (!loggedAdmissions.has(acceptedCall.id)) {
+        loggedAdmissions.add(acceptedCall.id);
+        try {
+          runtime.logger?.info("Streaming tool admission", {
+            ...traceContextToLogContext(
+              toolTraceContexts.get(acceptedCall.id) ?? options.traceContext,
+            ),
+            event: "tool.streaming.admission",
+            module: "core.runtime",
+            pipelineSchemaVersion: 1,
+            toolCallId: acceptedCall.id,
+            executionTiming: eligible ? "during_stream" : "end_of_stream",
+            reason,
+            status: "completed",
+          });
+        } catch {
+          // 原因：诊断失败不能改变准入与工具执行路径。
+        }
+      }
+      if (!eligible) return;
       if (handles.has(normalizedToolCall.id)) return;
       const promise = executeDuringStream(runtime, state, {
         abortSignal: abortController.signal,
@@ -173,36 +198,58 @@ export function createStreamingToolCoordinator(
     },
 
     async abandon(reason: "cancelled" | "model_failed") {
-      abortController.abort();
-      const status = reason === "cancelled" ? "tool_cancelled" : "tool_abandoned";
-      await Promise.all(
-        Array.from(acceptedToolCalls.values()).map(({ call: toolCall }) =>
-          emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
-            assistantMessageId: options.assistantMessageId,
-            toolCall,
-            status,
-            executionTiming: "during_stream",
-            blockedReason: reason,
-          }),
-        ),
+      return observeRuntimeStage(
+        runtime,
+        options.traceContext,
+        "streaming.abandon",
+        async () => {
+          abortController.abort();
+          const status = reason === "cancelled" ? "tool_cancelled" : "tool_abandoned";
+          await Promise.all(
+            Array.from(acceptedToolCalls.values()).map(({ call: toolCall }) =>
+              emitStreamingToolLedgerUpdate(runtime, state.events, options.traceContext, {
+                assistantMessageId: options.assistantMessageId,
+                toolCall,
+                status,
+                executionTiming: "during_stream",
+                blockedReason: reason,
+              }),
+            ),
+          );
+          await raceWithTimeout(
+            Promise.allSettled(handles.values()),
+            STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS,
+          );
+          state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+        },
+        {
+          reason,
+          handleCount: handles.size,
+          drainBudgetMs: STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS,
+        },
+        state.turnAbortSignal,
       );
-      await raceWithTimeout(
-        Promise.allSettled(handles.values()),
-        STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS,
-      );
-      state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
     },
 
     async drain(toolCalls: readonly ModelToolCall[]) {
-      const results: StreamedToolExecutionResult[] = [];
-      for (const toolCall of toolCalls) {
-        const handle = handles.get(toolCall.id);
-        if (!handle) continue;
-        const result = await handle;
-        if (result) results.push(result);
-      }
-      state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
-      return results;
+      return observeRuntimeStage(
+        runtime,
+        options.traceContext,
+        "streaming.drain",
+        async () => {
+          const results: StreamedToolExecutionResult[] = [];
+          for (const toolCall of toolCalls) {
+            const handle = handles.get(toolCall.id);
+            if (!handle) continue;
+            const result = await handle;
+            if (result) results.push(result);
+          }
+          state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+          return results;
+        },
+        { handleCount: handles.size, toolCallCount: toolCalls.length },
+        state.turnAbortSignal,
+      );
     },
 
     recordReasoningDelta(text: string) {
@@ -391,29 +438,28 @@ async function executeDuringStream(
   };
 }
 
-function shouldExecuteToolDuringStream(
+function streamingToolExecutionReason(
   runtime: AgentRuntimeInternal,
   toolCall: ModelToolCall,
-): boolean {
-  if (toolCall.providerExecuted) return false;
-  if (toolCall.name.trim().length === 0) return false;
-  if (runtime.config.modelStreaming !== "on") return false;
+): string {
+  if (toolCall.providerExecuted) return "provider_executed";
+  if (toolCall.name.trim().length === 0) return "empty_name";
+  if (runtime.config.modelStreaming !== "on") return "model_streaming_off";
   if ((runtime.config.streamingToolExecution ?? STREAMING_TOOL_EXECUTION_MODE) === "off") {
-    return false;
+    return "streaming_execution_off";
   }
   const entry = runtime.registry.get(toolCall.name);
-  if (!entry) return false;
+  if (!entry) return "registry_miss";
   const metadata = entry.metadata;
   const sideEffectScope = entry.permission?.sideEffectScope ?? metadata.sideEffectScope;
   const requiresUserInteraction = entry.requiresUserInteraction ?? metadata.requiresUserInteraction;
-  return (
-    metadata.readOnly &&
-    metadata.concurrentSafe &&
-    !metadata.destructive &&
-    !metadata.needsApproval &&
-    !requiresUserInteraction &&
-    sideEffectScope === "none"
-  );
+  if (!metadata.readOnly) return "not_read_only";
+  if (!metadata.concurrentSafe) return "not_concurrent_safe";
+  if (metadata.destructive) return "destructive";
+  if (metadata.needsApproval) return "needs_approval";
+  if (requiresUserInteraction) return "requires_user_interaction";
+  if (sideEffectScope !== "none") return "side_effect_scope";
+  return "eligible";
 }
 
 async function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {

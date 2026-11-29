@@ -2,17 +2,13 @@
 // Node logging adapter - JSONL file and optional stderr sink
 // ============================================================
 
-import { appendFileSync, existsSync, mkdirSync } from "node:fs";
-import { appendFile, mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { LogContext, LogEntry, Logger, LoggerFactory, LogRedactor } from "@zcode/contracts";
 import { LogLevel, LogLevelName } from "@zcode/contracts";
-import {
-  ZCODE_RUNTIME_ENV_KEY,
-  normalizeZCodeRuntimeEnv,
-  createLocalTtftLogQueue,
-} from "@zcode/shared";
+import { ZCODE_RUNTIME_ENV_KEY, normalizeZCodeRuntimeEnv } from "@zcode/shared";
 import {
   formatLocalLogDate,
   scheduleLogRetentionCleanup as scheduleRetentionCleanup,
@@ -50,23 +46,296 @@ export function installProcessLogIdentity(identity: ProcessLogIdentity): void {
   });
 }
 
-let reportedTtftDrops = 0;
-const localTtftLogs = createLocalTtftLogQueue(async (entries, dropped) => {
-  const files = new Map<string, string>();
-  for (const entry of entries) files.set(entry.path, (files.get(entry.path) ?? "") + entry.line);
-  for (const [path, contents] of files) {
-    await mkdir(dirname(path), { recursive: true });
-    maybeThrowStorageFsFault({ operation: "appendFile", path });
-    const loss =
-      dropped > reportedTtftDrops
-        ? `${JSON.stringify({ timestamp: new Date().toISOString(), level: "warn", event: "ttft.log.dropped", count: dropped })}\n`
-        : "";
-    await appendFile(path, loss + contents, "utf8");
-    reportedTtftDrops = dropped;
+const MAX_QUEUED_ENTRIES = 8192;
+const MAX_QUEUED_BYTES = 8 * 1024 * 1024;
+const RESERVED_ENTRIES = 1024;
+const RESERVED_BYTES = 1024 * 1024;
+const MAX_ENTRY_BYTES = 256 * 1024;
+const MAX_BATCH_ENTRIES = 256;
+const MAX_BATCH_BYTES = 256 * 1024;
+const loggingProcessId = randomUUID();
+let logSequence = 0;
+
+interface JsonlFile {
+  writeFile(contents: string): Promise<void>;
+  sync(): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface DiagnosticStderr {
+  write: NodeJS.WritableStream["write"];
+  on?: NodeJS.WritableStream["on"];
+}
+
+const guardedDiagnosticStreams = new WeakSet<DiagnosticStderr>();
+
+export interface NodeJsonlLogWriterOptions {
+  maxQueuedEntries?: number;
+  maxQueuedBytes?: number;
+  reservedEntries?: number;
+  reservedBytes?: number;
+  maxEntryBytes?: number;
+  stderr?: DiagnosticStderr;
+  openFile?: (path: string) => Promise<JsonlFile>;
+}
+
+export interface NodeJsonlLogWriterStats {
+  queuedEntries: number;
+  queuedBytes: number;
+  acceptedEntries: number;
+  writtenEntries: number;
+  droppedEntries: number;
+  oversizedEntries: number;
+  failedEntries: number;
+  writeFailures: number;
+  serializationFailures: number;
+  recoveries: number;
+}
+
+/** 唯一文件写入 owner；容量包含 in-flight，flush 不关闭进程共享 writer。 */
+export class NodeJsonlLogWriter {
+  private readonly queue: Array<{ path: string; line: string; bytes: number }> = [];
+  private readonly uncertainTails = new Set<string>();
+  private readonly stats: NodeJsonlLogWriterStats = {
+    queuedEntries: 0,
+    queuedBytes: 0,
+    acceptedEntries: 0,
+    writtenEntries: 0,
+    droppedEntries: 0,
+    oversizedEntries: 0,
+    failedEntries: 0,
+    writeFailures: 0,
+    serializationFailures: 0,
+    recoveries: 0,
+  };
+  private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private readonly reservedEntries: number;
+  private readonly reservedBytes: number;
+  private readonly maxEntryBytes: number;
+  private readonly stderr: DiagnosticStderr;
+  private readonly openFile: (path: string) => Promise<JsonlFile>;
+  private scheduled?: NodeJS.Immediate;
+  private draining?: Promise<void>;
+  private failed = false;
+  private lastReportedLoss = "";
+
+  constructor(options: NodeJsonlLogWriterOptions = {}) {
+    this.maxEntries = positiveLimit(options.maxQueuedEntries, MAX_QUEUED_ENTRIES);
+    this.maxBytes = positiveLimit(options.maxQueuedBytes, MAX_QUEUED_BYTES);
+    this.reservedEntries = Math.min(
+      this.maxEntries,
+      positiveLimit(options.reservedEntries, RESERVED_ENTRIES),
+    );
+    this.reservedBytes = Math.min(
+      this.maxBytes,
+      positiveLimit(options.reservedBytes, RESERVED_BYTES),
+    );
+    this.maxEntryBytes = positiveLimit(options.maxEntryBytes, MAX_ENTRY_BYTES);
+    this.stderr = options.stderr ?? process.stderr;
+    if (this.stderr.on && !guardedDiagnosticStreams.has(this.stderr)) {
+      // write callback 吞掉 EPIPE 仍会另发 error；只装一次无递归监听，避免安全诊断反过来终止进程。
+      this.stderr.on("error", () => {});
+      guardedDiagnosticStreams.add(this.stderr);
+    }
+    this.openFile = options.openFile ?? ((path) => open(path, "a"));
   }
-});
+
+  getStats(): Readonly<NodeJsonlLogWriterStats> {
+    return { ...this.stats };
+  }
+
+  enqueue(path: string, entry: Record<string, unknown>, lifecycle = false): boolean {
+    const sequence = ++logSequence;
+    let line: string;
+    try {
+      line = `${JSON.stringify({
+        ...entry,
+        processId: process.pid,
+        loggingProcessId,
+        logSequence: sequence,
+        logWriter: this.lossCounts(),
+      })}\n`;
+    } catch {
+      this.serializationFailed(false);
+      return false;
+    }
+    const bytes = Buffer.byteLength(line, "utf8");
+    const entryLimit = this.maxEntries - (lifecycle ? 0 : this.reservedEntries);
+    const byteLimit = this.maxBytes - (lifecycle ? 0 : this.reservedBytes);
+    if (
+      bytes > this.maxEntryBytes ||
+      this.stats.queuedEntries >= entryLimit ||
+      this.stats.queuedBytes + bytes > byteLimit
+    ) {
+      this.stats.droppedEntries++;
+      if (bytes > this.maxEntryBytes) this.stats.oversizedEntries++;
+      this.report("dropped", this.stats.droppedEntries);
+      return false;
+    }
+    this.queue.push({ path, line, bytes });
+    this.stats.queuedEntries++;
+    this.stats.queuedBytes += bytes;
+    this.stats.acceptedEntries++;
+    if (!this.draining && !this.scheduled)
+      this.scheduled = setImmediate(() => {
+        this.scheduled = undefined;
+        void this.startDrain();
+      });
+    return true;
+  }
+
+  serializationFailed(advanceSequence = true): void {
+    if (advanceSequence) ++logSequence;
+    this.stats.serializationFailures++;
+    this.stats.failedEntries++;
+    this.report("serialization_failed", this.stats.serializationFailures);
+  }
+
+  async flush(): Promise<void> {
+    if (this.scheduled) clearImmediate(this.scheduled);
+    this.scheduled = undefined;
+    // 串行 drain 是唯一写入路径；等待 sync/close 后才释放容量和退出屏障。
+    do {
+      await this.startDrain();
+    } while (this.queue.length > 0);
+    const loss = this.lossCounts();
+    if (Object.values(loss).some(Boolean) && JSON.stringify(loss) !== this.lastReportedLoss) {
+      this.report("summary", 1);
+    }
+  }
+
+  private startDrain(): Promise<void> {
+    this.draining ??= this.drain().finally(() => {
+      this.draining = undefined;
+      if (this.queue.length > 0 && !this.scheduled)
+        this.scheduled = setImmediate(() => {
+          this.scheduled = undefined;
+          void this.startDrain();
+        });
+    });
+    return this.draining;
+  }
+
+  private async drain(): Promise<void> {
+    while (this.queue.length > 0) {
+      const path = this.queue[0]!.path;
+      const batch: typeof this.queue = [];
+      let bytes = 0;
+      while (this.queue[0]?.path === path && batch.length < MAX_BATCH_ENTRIES) {
+        const next = this.queue[0]!;
+        if (batch.length > 0 && bytes + next.bytes > MAX_BATCH_BYTES) break;
+        batch.push(this.queue.shift()!);
+        bytes += next.bytes;
+      }
+      let file: JsonlFile | undefined;
+      let failure: unknown;
+      let didFail = false;
+      try {
+        maybeThrowStorageFsFault({ operation: "mkdir", path: dirname(path) });
+        await mkdir(dirname(path), { recursive: true });
+        maybeThrowStorageFsFault({ operation: "appendFile", path });
+        file = await this.openFile(path);
+        try {
+          // 追加可能先写半条再失败；下次补换行隔离坏尾行，不重试可能已写出的失败 batch。
+          await file.writeFile(
+            (this.uncertainTails.has(path) ? "\n" : "") + batch.map((entry) => entry.line).join(""),
+          );
+          this.uncertainTails.delete(path);
+        } catch (error) {
+          this.uncertainTails.add(path);
+          throw error;
+        }
+        await file.sync();
+      } catch (error) {
+        failure = error;
+        didFail = true;
+      } finally {
+        try {
+          await file?.close();
+        } catch (error) {
+          failure = error;
+          didFail = true;
+        }
+      }
+      this.stats.queuedEntries -= batch.length;
+      this.stats.queuedBytes -= bytes;
+      if (didFail) {
+        // 部分写入或 sync 失败时耐久性未知；计为失败且不重试，避免重复追加。
+        this.stats.failedEntries += batch.length;
+        this.stats.writeFailures++;
+        this.failed = true;
+        this.report("failed", this.stats.writeFailures, failure);
+      } else {
+        this.stats.writtenEntries += batch.length;
+        if (this.failed) {
+          this.failed = false;
+          this.stats.recoveries++;
+          this.report("recovered", this.stats.recoveries);
+        }
+      }
+    }
+  }
+
+  private lossCounts() {
+    const {
+      droppedEntries,
+      oversizedEntries,
+      failedEntries,
+      writeFailures,
+      serializationFailures,
+      recoveries,
+    } = this.stats;
+    return {
+      droppedEntries,
+      oversizedEntries,
+      failedEntries,
+      writeFailures,
+      serializationFailures,
+      recoveries,
+    };
+  }
+
+  private report(event: string, count: number, error?: unknown): void {
+    // 持续故障只在 1/2/4/8... 次报告，防止 stderr 自身变成无界队列。只输出固定字段，不泄露路径/错误正文。
+    if (event !== "recovered" && !Number.isInteger(Math.log2(count))) return;
+    try {
+      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      const safeCode =
+        typeof code === "string" && /^(?:E[A-Z0-9_]{1,30}|ERR_[A-Z0-9_]{1,30})$/u.test(code)
+          ? code
+          : undefined;
+      const loss = this.lossCounts();
+      this.lastReportedLoss = JSON.stringify(loss);
+      this.stderr.write(
+        `${JSON.stringify({
+          event: `logging.writer.${event}`,
+          processId: process.pid,
+          loggingProcessId,
+          logSequence,
+          ...loss,
+          code: safeCode,
+        })}\n`,
+        () => {},
+      );
+    } catch {
+      // stderr 已断开时不能递归调用 logger，也不能影响 Agent 控制流。
+    }
+  }
+}
+
+function positiveLimit(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+const localLogs = new NodeJsonlLogWriter();
+export async function flushLocalLogs(): Promise<void> {
+  await localLogs.flush();
+}
+
+/** 兼容原 TTFT API；普通日志与 TTFT 现在共用同一保序屏障。 */
 export async function flushLocalTtftLogs(): Promise<void> {
-  await localTtftLogs.flush();
+  await flushLocalLogs();
 }
 
 export {
@@ -92,6 +361,8 @@ export interface NodeLoggerFactoryOptions {
   console?: boolean | { stream: NodeJS.WritableStream };
   includeErrorStack?: boolean;
   redactor?: LogRedactor;
+  /** 测试或嵌入式宿主可注入；默认所有 factory 共用进程 writer。 */
+  writer?: NodeJsonlLogWriter;
 }
 
 export type NodeLogRetentionScheduleOptions = Pick<
@@ -114,6 +385,7 @@ export class NodeFileLogger implements Logger {
   private readonly consoleStream?: NodeJS.WritableStream;
   private readonly includeErrorStack: boolean;
   private readonly redactor: LogRedactor;
+  private readonly writer: NodeJsonlLogWriter;
 
   constructor(options: {
     category: string;
@@ -123,6 +395,7 @@ export class NodeFileLogger implements Logger {
     consoleStream?: NodeJS.WritableStream;
     includeErrorStack?: boolean;
     redactor: LogRedactor;
+    writer?: NodeJsonlLogWriter;
   }) {
     this.category = options.category;
     this.defaultContext = options.defaultContext ?? {};
@@ -131,6 +404,7 @@ export class NodeFileLogger implements Logger {
     this.consoleStream = options.consoleStream;
     this.includeErrorStack = options.includeErrorStack ?? false;
     this.redactor = options.redactor;
+    this.writer = options.writer ?? localLogs;
   }
 
   debug(message: string, context?: LogContext): void {
@@ -158,6 +432,7 @@ export class NodeFileLogger implements Logger {
       consoleStream: this.consoleStream,
       includeErrorStack: this.includeErrorStack,
       redactor: this.redactor,
+      writer: this.writer,
     });
   }
 
@@ -166,29 +441,36 @@ export class NodeFileLogger implements Logger {
       return;
     }
 
-    // 身份在写入时继承，确保遥测准备前创建的 factory/child 也能关联终态摘要。
-    const mergedContext = { ...this.defaultContext, ...context, ...processLogIdentity };
-    const entry = this.createEntry(level, message, mergedContext, error);
-    const serialized = toSerializableEntry(entry, this.redactor);
-    const line = JSON.stringify(serialized);
-
-    // 首响应诊断保留生产 info，但不在模型消费循环中同步写盘；脱敏仍复用同一入口。
-    if (typeof serialized.event === "string" && serialized.event.startsWith("ttft.")) {
-      localTtftLogs.enqueue({ path: join(this.logDir, getLogFileName()), line: `${line}\n` });
-      return;
-    }
-
     try {
-      ensureLogDir(this.logDir);
-      const logPath = join(this.logDir, getLogFileName());
-      maybeThrowStorageFsFault({ operation: "appendFile", path: logPath });
-      appendFileSync(logPath, `${line}\n`, "utf8");
+      // 身份在写入时继承，确保遥测准备前创建的 factory/child 也能关联终态摘要。
+      const mergedContext = { ...this.defaultContext, ...context, ...processLogIdentity };
+      const entry = this.createEntry(level, message, mergedContext, error);
+      const serialized = toSerializableEntry(entry, this.redactor);
+      const event = typeof entry.event === "string" ? entry.event : "";
+      const lifecycle =
+        level >= LogLevel.Warn ||
+        entry.status === "started" ||
+        entry.status === "completed" ||
+        entry.status === "failed" ||
+        entry.status === "cancelled" ||
+        /(?:^|\.)(?:started|completed|failed|cancelled|rejected|denied|closed|shutdown)$/u.test(
+          event,
+        ) ||
+        event.startsWith("ttft.");
+      this.writer.enqueue(join(this.logDir, getLogFileName()), serialized, lifecycle);
+      if (this.consoleStream) {
+        // console 同样使用已脱敏内容；不得因 sink 错误递归记录失败。
+        try {
+          this.consoleStream.write(
+            `${formatConsoleLine({ ...entry, message: String(serialized.message) })}\n`,
+            () => {},
+          );
+        } catch {
+          /* best effort */
+        }
+      }
     } catch {
-      // Logging must never break the agent execution path.
-    }
-
-    if (this.consoleStream) {
-      this.consoleStream.write(`${formatConsoleLine(entry)}\n`);
+      this.writer.serializationFailed();
     }
   }
 
@@ -240,6 +522,7 @@ export function createNodeLoggerFactory(options: NodeLoggerFactoryOptions = {}):
       consoleStream,
       includeErrorStack: options.includeErrorStack,
       redactor,
+      writer: options.writer,
     });
 
   return {
@@ -287,13 +570,6 @@ function isDevelopmentMode(env: NodeJS.ProcessEnv): boolean {
   // The local dev script runs `tsx src/main.ts`; packaged CLI entrypoints run from dist.
   const entrypoint = process.argv[1] ?? "";
   return entrypoint.endsWith(".ts") && entrypoint.includes(`${join("packages", "cli", "src")}`);
-}
-
-function ensureLogDir(logDir: string): void {
-  if (!existsSync(logDir)) {
-    maybeThrowStorageFsFault({ operation: "mkdir", path: logDir });
-    mkdirSync(logDir, { recursive: true });
-  }
 }
 
 function getLogFileName(): string {

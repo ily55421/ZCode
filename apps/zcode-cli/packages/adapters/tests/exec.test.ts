@@ -17,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import iconv from "iconv-lite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
+import { createNodeLoggerFactory, flushLocalLogs } from "../src/logging/index.js";
 
 const { statfsMock } = vi.hoisted(() => ({
   statfsMock: vi.fn(),
@@ -101,6 +102,102 @@ type BashBackgroundLifecycleCapableAdapter = NodeExecutionAdapter & {
 };
 
 describe("NodeExecutionAdapter", () => {
+  it("persists a failed real exit without fabricating first output and isolates logger errors", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-exec-log-"));
+    const logger = createNodeLoggerFactory({ logDir }).createLogger("exec");
+    const trace = {
+      traceId: "trace-exec-jsonl" as never,
+      spanId: "span-exec",
+      attributes: { toolCallId: "tool-exec", secret: "private-attribute" },
+    };
+    const adapter = new NodeExecutionAdapter();
+    const request: ExecutionRequest = {
+      command: { mode: "argv", file: process.execPath, args: ["-e", "process.exit(7)"] },
+      cwd: process.cwd(),
+      trace,
+    };
+    try {
+      expect((await adapter.run(request, { context: { trace, logger } })).status).toBe("failed");
+      await flushLocalLogs();
+      const files = await readdir(logDir);
+      const contents = (
+        await Promise.all(files.map((file) => readFile(join(logDir, file), "utf8")))
+      ).join("");
+      const entries = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .map((entry) => ({ ...entry.context, ...entry }));
+      expect(entries).toContainEqual(
+        expect.objectContaining({
+          event: "io.exec.exit",
+          status: "failed",
+          exitCode: 7,
+          observedExitCount: 1,
+          traceId: trace.traceId,
+          toolCallId: "tool-exec",
+        }),
+      );
+      expect(entries.some((entry) => entry.event === "io.exec.first_output")).toBe(false);
+      expect(contents).not.toContain("private-");
+      expect(contents).not.toContain(process.cwd().replaceAll("\\", "\\\\"));
+      const hostile = logger.child({});
+      hostile.info = () => {
+        throw new Error("diagnostic failure");
+      };
+      expect((await adapter.run(request, { context: { trace, logger: hostile } })).exitCode).toBe(
+        7,
+      );
+    } finally {
+      await adapter.close();
+      await flushLocalLogs();
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+  it("records actual process phases without command or output contents", async () => {
+    const info = vi.fn();
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const trace = {
+      traceId: "trace-exec-observed" as never,
+      spanId: "span-exec",
+      attributes: { toolCallId: "tool-exec", secret: "private-attribute" },
+    };
+    const adapter = new NodeExecutionAdapter();
+    try {
+      const result = await adapter.run(
+        {
+          command: {
+            mode: "argv",
+            file: process.execPath,
+            args: ["-e", "process.stdout.write('private-output')"],
+          },
+          cwd: process.cwd(),
+          trace,
+        },
+        { context: { trace, logger } },
+      );
+      expect(result.status).toBe("completed");
+      const records = info.mock.calls
+        .map((call) => call[1])
+        .filter((record) => record?.event?.startsWith("io.exec."));
+      for (const stage of ["prepare", "encoding", "spawn", "first_output", "exit"]) {
+        expect(records).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              event: `io.exec.${stage}`,
+              traceId: trace.traceId,
+              toolCallId: "tool-exec",
+              status: "completed",
+            }),
+          ]),
+        );
+      }
+      expect(records.filter((record) => record.event === "io.exec.first_output")).toHaveLength(1);
+      expect(JSON.stringify(records)).not.toContain("private-");
+    } finally {
+      await adapter.close();
+    }
+  });
   it.each(["abort", "close"] as const)(
     "does not initialize shell snapshots when cancelled during Windows Git Bash discovery (%s)",
     async (stopMode) => {

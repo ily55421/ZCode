@@ -1,4 +1,4 @@
-import type { WorkspaceId } from "@zcode/contracts";
+import { type WorkspaceId } from "@zcode/contracts";
 import { buildExecutionStateEntry, readRuntimeExecutionState } from "../execution-state.js";
 import {
   SESSION_ENTRY_TARGET_COMPLETION_VERIFICATION,
@@ -22,7 +22,13 @@ import type {
 import { titleFromInput, slugify, projectIdFromDirectory } from "../helpers/index.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { buildPersistedConversationInputIntent } from "./input-intent-persistence.js";
-import { recordToolUsageFromEvent } from "./usage-observability.js";
+import {
+  recordToolUsageFromEvent,
+  flushSinkPipelineTotals,
+  logPipelineDiagnostic,
+  SUMMARY_SESSION_EVENT_TYPES,
+} from "./usage-observability.js";
+export { notifyEventSinks } from "./usage-observability.js";
 import { persistRuntimeModelSelection } from "./turn-model.js";
 import { writeDynamicWorkflowActivationEntryIfActivated } from "./dynamic-workflow-activation.js";
 import { writeSessionFeaturesEntryAfterFirstPersist } from "../session-features/contract.js";
@@ -33,13 +39,6 @@ import {
 import { recordRequestCompactionAttempt } from "../context-composition/state.js";
 
 const SESSION_EVENT_APPEND_SUMMARY_FLUSH_COUNT = 100;
-
-const SUMMARY_SESSION_EVENT_TYPES = new Set<SessionEventType>([
-  SessionEventType.ModelStreaming,
-  SessionEventType.ModelNetworkStatus,
-  SessionEventType.StreamingToolLedgerUpdated,
-  SessionEventType.ToolCallProgress,
-]);
 
 // 生产环境只记录会改变 Turn/Session 生命周期的低频事件；stream/progress 仍由
 // 现有 debug 聚合日志覆盖，避免诊断日志和消息流同频刷盘。
@@ -54,6 +53,7 @@ const LIFECYCLE_SESSION_EVENT_TYPES = new Set<SessionEventType>([
 
 interface SessionEventAppendAggregate {
   eventCount: number;
+  traceContext: TraceContext;
   eventType: SessionEventType;
   firstEventId: string;
   firstSessionEventSequenceNumber: number;
@@ -61,6 +61,7 @@ interface SessionEventAppendAggregate {
   lastSessionEventSequenceNumber: number;
   payloadBytes: number;
   payloadKinds: Record<string, number>;
+  pipelineDurationsMs: Record<string, number>;
 }
 
 const sessionEventAppendAggregates = new WeakMap<
@@ -101,15 +102,41 @@ export async function appendEvent(
   }
 
   let phase = "event_store.append";
+  const pipelineDurationsMs: Record<string, number> = {};
+  let phaseStarted = performance.now();
+  const recordPhase = () => {
+    pipelineDurationsMs[phase] = Math.max(0, performance.now() - phaseStarted);
+    phaseStarted = performance.now();
+  };
   try {
     const storedEvent = await this.eventStore.append(event);
+    recordPhase();
     recordRequestCompactionEvent(this, storedEvent);
     phase = "session_event.persist_durable";
     await persistDurableSessionEvent.call(this, storedEvent, traceContext);
+    recordPhase();
     phase = "session_event.record_usage";
     await recordToolUsageFromEvent(this, storedEvent, traceContext);
+    recordPhase();
     phase = "session_event.notify_sinks";
     await this.notifyEventSinks(storedEvent, traceContext);
+    recordPhase();
+    if (!SUMMARY_SESSION_EVENT_TYPES.has(event.type)) {
+      logPipelineDiagnostic(this, "Session event pipeline", {
+        ...traceContextToLogContext(traceContext),
+        event: "runtime.event.pipeline",
+        module: "core.runtime",
+        pipelineSchemaVersion: 1,
+        eventId: storedEvent.id,
+        sessionEventType: storedEvent.type,
+        sessionEventSequenceNumber: storedEvent.sequenceNumber,
+        toolCallId: (storedEvent.payload as { toolCallId?: string })?.toolCallId,
+        pipelineDurationsMs,
+        pipelineCompletedAt: new Date().toISOString(),
+        sessionStoreConfigured: this.sessionStore !== undefined,
+        status: "completed",
+      });
+    }
     if (shouldLogLifecycle) {
       this.logger?.info("Session event persistence completed", {
         ...traceContextToLogContext(traceContext),
@@ -121,7 +148,9 @@ export async function appendEvent(
         status: "completed",
       });
     }
-    if (recordSessionEventAppendAggregate.call(this, storedEvent, traceContext)) {
+    if (
+      recordSessionEventAppendAggregate.call(this, storedEvent, traceContext, pipelineDurationsMs)
+    ) {
       return;
     }
     flushSessionEventAppendAggregates.call(this, traceContext, "low_frequency_event");
@@ -133,6 +162,23 @@ export async function appendEvent(
       sessionEventType: storedEvent.type,
     });
   } catch (error) {
+    recordPhase();
+    logPipelineDiagnostic(
+      this,
+      "Session event pipeline failed",
+      {
+        ...traceContextToLogContext(traceContext),
+        event: "runtime.event.pipeline.failed",
+        module: "core.runtime",
+        pipelineSchemaVersion: 1,
+        phase,
+        pipelineDurationsMs,
+        eventId: event.id,
+        sessionEventType: event.type,
+        status: "failed",
+      },
+      "warn",
+    );
     if (shouldLogLifecycle) {
       this.logger?.warn("Session event persistence failed", {
         ...traceContextToLogContext(traceContext),
@@ -149,10 +195,7 @@ export async function appendEvent(
   }
 }
 
-function recordRequestCompactionEvent(
-  runtime: AgentRuntimeInternal,
-  event: SessionEvent,
-): void {
+function recordRequestCompactionEvent(runtime: AgentRuntimeInternal, event: SessionEvent): void {
   if (event.type !== SessionEventType.ModelNetworkStatus) return;
   const payload = event.payload as {
     type?: string;
@@ -173,19 +216,37 @@ function recordSessionEventAppendAggregate(
   this: AgentRuntimeInternal,
   event: SessionEvent,
   traceContext: TraceContext,
+  pipelineDurationsMs: Record<string, number>,
 ): boolean {
   if (!SUMMARY_SESSION_EVENT_TYPES.has(event.type)) {
     return false;
   }
 
-  const aggregateKey = `${traceContext.turnId ?? "session"}:${event.type}`;
+  const aggregateKey = [
+    event.sessionId,
+    traceContext.turnId,
+    traceContext.logicalCallId,
+    traceContext.requestId,
+    traceContext.spanId,
+    event.type,
+  ].join(":");
   const aggregateMap = getSessionEventAppendAggregateMap(this);
   const payloadKind = getPayloadKind(event.payload);
   const existing = aggregateMap.get(aggregateKey);
   if (existing) {
+    for (const [name, duration] of Object.entries(pipelineDurationsMs)) {
+      existing.pipelineDurationsMs[name] = (existing.pipelineDurationsMs[name] ?? 0) + duration;
+    }
     existing.eventCount += 1;
-    existing.lastEventId = String(event.id);
-    existing.lastSessionEventSequenceNumber = event.sequenceNumber;
+    // 原因：并发 sink 的返回顺序不等于事件序号顺序，范围必须使用实际最小/最大序号。
+    if (event.sequenceNumber < existing.firstSessionEventSequenceNumber) {
+      existing.firstEventId = String(event.id);
+      existing.firstSessionEventSequenceNumber = event.sequenceNumber;
+    }
+    if (event.sequenceNumber > existing.lastSessionEventSequenceNumber) {
+      existing.lastEventId = String(event.id);
+      existing.lastSessionEventSequenceNumber = event.sequenceNumber;
+    }
     existing.payloadBytes += measureJsonBytes(event.payload);
     existing.payloadKinds[payloadKind] = (existing.payloadKinds[payloadKind] ?? 0) + 1;
     if (existing.eventCount >= SESSION_EVENT_APPEND_SUMMARY_FLUSH_COUNT) {
@@ -200,7 +261,10 @@ function recordSessionEventAppendAggregate(
     return true;
   }
 
+  if (aggregateMap.size >= 100)
+    flushSessionEventAppendAggregates.call(this, traceContext, "count_threshold");
   aggregateMap.set(aggregateKey, {
+    traceContext: { ...traceContext },
     eventCount: 1,
     eventType: event.type,
     firstEventId: String(event.id),
@@ -209,14 +273,20 @@ function recordSessionEventAppendAggregate(
     lastSessionEventSequenceNumber: event.sequenceNumber,
     payloadBytes: measureJsonBytes(event.payload),
     payloadKinds: { [payloadKind]: 1 },
+    pipelineDurationsMs: { ...pipelineDurationsMs },
   });
   return true;
+}
+
+export function flushRuntimeEventDiagnostics(runtime: AgentRuntimeInternal): void {
+  flushSessionEventAppendAggregates.call(runtime, runtime.rootTraceContext, "runtime_close");
+  flushSinkPipelineTotals(runtime, "runtime_close");
 }
 
 function flushSessionEventAppendAggregates(
   this: AgentRuntimeInternal,
   traceContext: TraceContext,
-  reason: "count_threshold" | "low_frequency_event",
+  reason: "count_threshold" | "low_frequency_event" | "runtime_close",
 ): void {
   const aggregateMap = sessionEventAppendAggregates.get(this);
   if (!aggregateMap || aggregateMap.size === 0) {
@@ -232,26 +302,46 @@ function flushSessionEventAppendAggregate(
   aggregateKey: string,
   aggregate: SessionEventAppendAggregate,
   traceContext: TraceContext,
-  reason: "count_threshold" | "low_frequency_event",
+  reason: "count_threshold" | "low_frequency_event" | "runtime_close",
 ): void {
   const aggregateMap = sessionEventAppendAggregates.get(this);
   aggregateMap?.delete(aggregateKey);
+  // 原因：后续请求触发 flush 时不能把前一物理请求的统计重归因到新 requestId。
+  traceContext = aggregate.traceContext;
+  logPipelineDiagnostic(this, "Session event pipeline summary", {
+    ...traceContextToLogContext(traceContext),
+    event: "runtime.event.pipeline.summary",
+    module: "core.runtime",
+    pipelineSchemaVersion: 1,
+    status: "completed",
+    sessionEventType: aggregate.eventType,
+    eventCount: aggregate.eventCount,
+    firstSessionEventSequenceNumber: aggregate.firstSessionEventSequenceNumber,
+    lastSessionEventSequenceNumber: aggregate.lastSessionEventSequenceNumber,
+    pipelineDurationsMs: aggregate.pipelineDurationsMs,
+    flushReason: reason,
+  });
   // 日志治理原因：model streaming / progress 类事件与 token 流同频，
   // 逐条写默认日志会把 eventStore 索引复制成巨量 daily log；这里保留 seq 范围和 kind 分布用于定位。
-  this.logger?.debug("Session event append summary", {
-    ...traceContextToLogContext(traceContext),
-    event: "event_store.appended.summary",
-    eventCount: aggregate.eventCount,
-    firstEventId: aggregate.firstEventId,
-    firstSessionEventSequenceNumber: aggregate.firstSessionEventSequenceNumber,
-    flushReason: reason,
-    lastEventId: aggregate.lastEventId,
-    lastSessionEventSequenceNumber: aggregate.lastSessionEventSequenceNumber,
-    module: "core.runtime",
-    payloadBytes: aggregate.payloadBytes,
-    payloadKinds: aggregate.payloadKinds,
-    sessionEventType: aggregate.eventType,
-  });
+  logPipelineDiagnostic(
+    this,
+    "Session event append summary",
+    {
+      ...traceContextToLogContext(traceContext),
+      event: "event_store.appended.summary",
+      eventCount: aggregate.eventCount,
+      firstEventId: aggregate.firstEventId,
+      firstSessionEventSequenceNumber: aggregate.firstSessionEventSequenceNumber,
+      flushReason: reason,
+      lastEventId: aggregate.lastEventId,
+      lastSessionEventSequenceNumber: aggregate.lastSessionEventSequenceNumber,
+      module: "core.runtime",
+      payloadBytes: aggregate.payloadBytes,
+      payloadKinds: aggregate.payloadKinds,
+      sessionEventType: aggregate.eventType,
+    },
+    "debug",
+  );
 }
 
 function getSessionEventAppendAggregateMap(
@@ -562,27 +652,6 @@ async function readExistingTimelineTiming(
     };
   }
   return undefined;
-}
-
-export async function notifyEventSinks(
-  this: AgentRuntimeInternal,
-  event: SessionEvent,
-  traceContext: TraceContext,
-): Promise<void> {
-  for (const sink of this.eventSinks) {
-    try {
-      await sink.onSessionEvent(event);
-    } catch (error) {
-      this.logger?.warn("Session event sink failed", {
-        ...traceContextToLogContext(traceContext),
-        errorMessage: error instanceof Error ? error.message : String(error),
-        event: "session_event_sink.failed",
-        module: "core.runtime",
-        sessionEventType: event.type,
-        status: "failed",
-      });
-    }
-  }
 }
 
 /**

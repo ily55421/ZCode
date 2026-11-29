@@ -15,6 +15,7 @@ import { emitPermissionRequested } from "./events.js";
 import { runPermissionRequestHooks } from "./hook-flow.js";
 import { racePermissionResponders } from "./permission-responder-race.js";
 import { linkAbortSignal } from "./timeout.js";
+import type { ToolExecutionObservation } from "./telemetry.js";
 import type { ToolExecutorDeps } from "./types.js";
 
 /** 同一个请求生命周期；user-once 和重判后的请求只关闭 Hook 应答方，不另起审批流水线。 */
@@ -30,6 +31,7 @@ export async function requestPermissionResponse(params: {
   approval?: { display?: ToolResultDisplayPayload; optionsPolicy?: PermissionOptionsPolicy };
   runHooks: boolean;
   signal?: AbortSignal;
+  observation?: ToolExecutionObservation;
 }) {
   const { deps, toolCall, input, decision, mode, requestId, traceContext, signal } = params;
   const controller = new AbortController();
@@ -76,35 +78,46 @@ export async function requestPermissionResponse(params: {
       const publish = async () => {
         // 登记可能晚于取消收口；不能重新发布已经失效的请求。
         if (controller.signal.aborted) return;
-        await emitPermissionRequested(
-          deps,
-          toolCall,
-          input,
-          requestId,
-          decision.riskLevel,
-          decision.reason,
-          params.suggestedPermissionUpdates,
-          traceContext,
-          { ...params.approval, approvalMode: decision.approvalMode },
-        );
+        const publishEvent = () =>
+          emitPermissionRequested(
+            deps,
+            toolCall,
+            input,
+            requestId,
+            decision.riskLevel,
+            decision.reason,
+            params.suggestedPermissionUpdates,
+            traceContext,
+            { ...params.approval, approvalMode: decision.approvalMode },
+          );
+        await (params.observation
+          ? params.observation.run("permission_request_publish", publishEvent)
+          : publishEvent());
       };
       published = registered ? registered.then(publish) : publish();
+      if (params.observation) {
+        return params.observation.watch("permission_broker", () => response, brokerSignal);
+      }
       return response;
     },
     runHooks: async (hookSignal) => {
       if (!params.runHooks) return undefined;
       if (registered) await registered;
       if (hookSignal.aborted) return undefined;
-      return runPermissionRequestHooks(
-        deps,
-        toolCall,
-        input,
-        requestId,
-        decision,
-        mode,
-        traceContext,
-        hookSignal,
-      );
+      const runHook = () =>
+        runPermissionRequestHooks(
+          deps,
+          toolCall,
+          input,
+          requestId,
+          decision,
+          mode,
+          traceContext,
+          hookSignal,
+        );
+      return params.observation
+        ? params.observation.watch("permission_hook", runHook, hookSignal)
+        : runHook();
     },
     onHookFailure: (error) =>
       deps.logger?.warn("PermissionRequest hook chain failed; waiting for client decision", {

@@ -8,7 +8,7 @@ import { credentialCipherReplySchema, zcodeProtocolMethods } from "@zcode/shared
 import { createConfig, resolvePath } from "@zcode/adapters/config";
 import type { McpElicitationPort, McpNotificationPort } from "@zcode/contracts";
 import { createNodeModelSelectionFacade } from "@zcode/provider-node";
-import { createNodeLoggerFactory } from "@zcode/adapters/logging";
+import { createNodeLoggerFactory, flushLocalLogs } from "@zcode/adapters/logging";
 import {
   createSkillCatalogSourceRegistry,
   type SkillCatalogSourceRegistry,
@@ -452,6 +452,7 @@ export async function runZCodeProtocolAgent(
       handleMessage: (message) => server.handleMessage(message),
       input,
       logger,
+      traceContext,
       onTransportClosed: (error) => server.disconnectClient(error),
       output,
       takePostResponseBatch: (requestId) => server.takePostResponseBatch(requestId),
@@ -529,6 +530,7 @@ export async function runZCodeProtocolAgent(
       module: "bootstrap.zcode_protocol",
       status: "completed",
     });
+    await flushLocalLogs();
   }
 }
 

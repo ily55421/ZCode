@@ -79,6 +79,7 @@ import type {
   TurnId,
 } from "./deps.js";
 import { installAgentRuntimeMethods } from "./methods/index.js";
+import { flushRuntimeEventDiagnostics } from "./methods/events.js";
 import type { StartSavedWorkflowRunResult } from "./methods/dynamic-workflow-run-start.js";
 import type {
   AmendWorkflowRunSettingsInput,
@@ -483,10 +484,15 @@ export class AgentRuntime {
   }
 
   private releaseRuntimeResources(): Promise<void> {
-    this.resourceClose ??= this.closeBrowserSession().catch((error) => {
-      this.resourceClose = undefined;
-      throw error;
-    });
+    this.resourceClose ??= this.closeBrowserSession()
+      .finally(() => {
+        // 原因：最后一批 progress 可能未达到聚合阈值，释放 runtime 时必须先输出诊断摘要。
+        flushRuntimeEventDiagnostics(this as unknown as AgentRuntimeInternal);
+      })
+      .catch((error) => {
+        this.resourceClose = undefined;
+        throw error;
+      });
     return this.resourceClose;
   }
 
@@ -732,9 +738,9 @@ export interface AgentRuntime {
     traceContext?: TraceContext;
   }): Promise<boolean>;
   /** v4 queue 单项编辑：按 pendingInputId 原地替换排队输入（保位），并释放编辑锁。 */
-  editPendingInputById(options: EditPendingInputOptions & { traceContext?: TraceContext }): Promise<
-    EditPendingInputResult
-  >;
+  editPendingInputById(
+    options: EditPendingInputOptions & { traceContext?: TraceContext },
+  ): Promise<EditPendingInputResult>;
   /** composer 编辑态冻结：只对未 reserve 且无他人锁的排队项生效。 */
   lockPendingInputEdit(options: {
     pendingInputId: string;

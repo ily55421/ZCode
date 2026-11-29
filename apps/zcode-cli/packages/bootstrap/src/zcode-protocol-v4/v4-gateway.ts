@@ -32,6 +32,8 @@ import type {
   TargetChangedPayload,
   TurnId,
   FileSystemErrorCode,
+  Logger,
+  TraceContext,
 } from "@zcode/contracts";
 import type { ConversationSnapshot } from "@zcode/shared/zcode-protocol-v4";
 import {
@@ -227,6 +229,8 @@ interface BinaryReadCacheEntry {
 }
 
 export interface V4GatewayHost {
+  logger?: Logger;
+  getTraceContext?(sessionId: string): TraceContext | undefined;
   /** 正在拆旧实例时，不允许订阅抢先重建 publisher。 */
   isSessionStopping?(sessionId: string): boolean;
   cliVersion?: string;
@@ -771,6 +775,8 @@ export class ConversationV4Gateway {
     this.createLogEpoch = options.createLogEpoch ?? defaultLogEpoch;
     this.coldResume = new ColdSessionResumeCoordinator(host);
     this.inbox = new CommandInbox({
+      logger: host.logger,
+      getTraceContext: (sessionId) => host.getTraceContext?.(sessionId),
       prepareDecision: async (envelope) => {
         // 重启正在等待旧 inbox 收口，不能让迟到命令反向等待同一个 restart，形成互等。
         if (envelope.sessionId && this.host.isSessionStopping?.(envelope.sessionId))

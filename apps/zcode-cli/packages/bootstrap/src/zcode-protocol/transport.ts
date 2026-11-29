@@ -13,7 +13,7 @@ import {
   zcodeProtocolNotifications,
 } from "@zcode/shared";
 import { V4_METHODS } from "@zcode/shared/zcode-protocol-v4";
-import type { Logger } from "@zcode/contracts";
+import type { Logger, TraceContext } from "@zcode/contracts";
 
 type ZCodeProtocolOutgoingMessage =
   | ZCodeProtocolError
@@ -26,6 +26,24 @@ type ZCodeProtocolMessageHandler = (
 ) => Promise<ZCodeProtocolOutgoingMessage | undefined>;
 
 const PROTOCOL_EOF_DRAIN_MS = 100;
+const PROTOCOL_WRITE_SUMMARY_MS = 1_000;
+const OBSERVATION_BACKPRESSURE_BYTES = 256 * 1024;
+
+function createWriteCounters() {
+  return {
+    writeCount: 0,
+    callbackCount: 0,
+    callbackErrorCount: 0,
+    writeErrorCount: 0,
+    encodingErrorCount: 0,
+    bytes: 0,
+    encodingDurationMs: 0,
+    callbackDurationMs: 0,
+    backpressureCount: 0,
+    observationDroppedCount: 0,
+    writableHighWaterBytes: 0,
+  };
+}
 // 生命周期由 session owner 自己串行化。若排在长请求后，查询看不到 starting/stopping，
 // 不同 session 的启动也会被整个 workspace 的队列锁住。
 const SESSION_LIFECYCLE_CONCURRENT_METHODS = new Set<string>([
@@ -78,6 +96,7 @@ interface ZCodeProtocolNdjsonConnectionOptions {
   handleMessage: ZCodeProtocolMessageHandler;
   input: NodeJS.ReadableStream;
   logger?: Logger;
+  traceContext?: TraceContext;
   onTransportClosed?: (error: Error) => void;
   output: NodeJS.WritableStream;
   takePostResponseMessages?: (
@@ -101,6 +120,10 @@ export class ZCodeProtocolNdjsonConnection {
   private transportCloseNotified = false;
   private draining = false;
   private drainTimer?: ReturnType<typeof setTimeout>;
+  private writeCounters = createWriteCounters();
+  private pendingWrites = 0;
+  private writeWindow?: { startedAt: string; started: number };
+  private writeSummaryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly options: ZCodeProtocolNdjsonConnectionOptions) {
     this.closedPromise = new Promise((resolve, reject) => {
@@ -125,19 +148,115 @@ export class ZCodeProtocolNdjsonConnection {
 
   send(message: ZCodeProtocolOutgoingMessage): void {
     if (this.terminal) return;
+    this.observeWriteWindow();
+    const writableLength = () =>
+      (this.options.output as NodeJS.WritableStream & { writableLength?: number }).writableLength ??
+      0;
+    this.writeCounters.writableHighWaterBytes = Math.max(
+      this.writeCounters.writableHighWaterBytes,
+      writableLength(),
+    );
     // 观测可丢弃，不能在 stdout 背压时无界积压或挤占业务协议输出。
     if (
       "method" in message &&
       message.method === zcodeProtocolNotifications.processNetworkRequests &&
-      ((this.options.output as NodeJS.WritableStream & { writableLength?: number })
-        .writableLength ?? 0) >=
-        256 * 1024
-    )
+      writableLength() >= OBSERVATION_BACKPRESSURE_BYTES
+    ) {
+      this.writeCounters.observationDroppedCount += 1;
       return;
+    }
+    let encoded: string;
+    const encodingStarted = performance.now();
     try {
-      this.options.output.write(`${JSON.stringify(message)}\n`);
+      encoded = `${JSON.stringify(message)}\n`;
     } catch (error) {
+      this.writeCounters.encodingDurationMs += Math.max(0, performance.now() - encodingStarted);
+      this.writeCounters.encodingErrorCount += 1;
       this.onError(error instanceof Error ? error : new Error(String(error)));
+      return;
+    }
+    this.writeCounters.encodingDurationMs += Math.max(0, performance.now() - encodingStarted);
+    const writeStarted = performance.now();
+    this.pendingWrites += 1;
+    let callbackObserved = false;
+    try {
+      const accepted = this.options.output.write(encoded, (error?: Error | null) => {
+        if (callbackObserved) return;
+        callbackObserved = true;
+        this.observeWriteWindow();
+        this.pendingWrites -= 1;
+        this.writeCounters.callbackCount += 1;
+        if (error) this.writeCounters.callbackErrorCount += 1;
+        this.writeCounters.callbackDurationMs += Math.max(0, performance.now() - writeStarted);
+        // callback 只证明本机 writable 完成；不等待 drain，不推进 outbox 或远端消费事实。
+        // close 后最后一个迟到 callback 收口一份聚合，避免为每个 callback 写日志。
+        if (this.terminal && this.pendingWrites === 0) this.flushWriteSummary();
+      });
+      this.writeCounters.writeCount += 1;
+      this.writeCounters.bytes += Buffer.byteLength(encoded);
+      if (!accepted) this.writeCounters.backpressureCount += 1;
+      this.writeCounters.writableHighWaterBytes = Math.max(
+        this.writeCounters.writableHighWaterBytes,
+        writableLength(),
+      );
+    } catch (error) {
+      if (!callbackObserved) {
+        callbackObserved = true;
+        this.pendingWrites -= 1;
+      }
+      this.writeCounters.writeErrorCount += 1;
+      this.onError(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  private observeWriteWindow(): void {
+    if (!this.writeWindow)
+      this.writeWindow = { startedAt: new Date().toISOString(), started: performance.now() };
+    if (!this.writeSummaryTimer) {
+      this.writeSummaryTimer = setTimeout(
+        () => this.flushWriteSummary(),
+        PROTOCOL_WRITE_SUMMARY_MS,
+      );
+      this.writeSummaryTimer.unref?.();
+    }
+  }
+
+  private flushWriteSummary(): void {
+    if (this.writeSummaryTimer) clearTimeout(this.writeSummaryTimer);
+    this.writeSummaryTimer = undefined;
+    const window = this.writeWindow;
+    if (!window) return;
+    const counters = this.writeCounters;
+    this.writeCounters = createWriteCounters();
+    this.writeWindow = undefined;
+    const trace = this.options.traceContext;
+    try {
+      this.options.logger?.info("Protocol local write summary", {
+        event: "io.protocol.write.summary",
+        module: "bootstrap.zcode_protocol",
+        stage: "write",
+        traceId: trace?.traceId,
+        spanId: trace?.spanId,
+        parentSpanId: trace?.parentSpanId,
+        sessionId: trace?.sessionId,
+        turnId: trace?.turnId,
+        queryId: trace?.queryId,
+        stepId: trace?.stepId,
+        logicalCallId: trace?.logicalCallId,
+        requestId: trace?.requestId,
+        batchId: trace?.batchId,
+        startedAt: window.startedAt,
+        endedAt: new Date().toISOString(),
+        durationMs: Math.max(0, performance.now() - window.started),
+        status:
+          counters.writeErrorCount || counters.encodingErrorCount || counters.callbackErrorCount
+            ? "failed"
+            : "completed",
+        ...counters,
+        pendingWrites: this.pendingWrites,
+      });
+    } catch {
+      /* logger 异常不能关闭协议连接或改变业务 commit 顺序 */
     }
   }
 
@@ -192,6 +311,7 @@ export class ZCodeProtocolNdjsonConnection {
     if (this.terminal) return;
     this.terminal = true;
     this.detachInput();
+    this.flushWriteSummary();
     this.options.clearPostResponseMessages?.();
     this.resolveClosed();
   }
@@ -201,6 +321,7 @@ export class ZCodeProtocolNdjsonConnection {
     this.terminal = true;
     this.notifyTransportClosed(error);
     this.detachInput();
+    this.flushWriteSummary();
     this.options.clearPostResponseMessages?.();
     this.rejectClosed(error);
   }

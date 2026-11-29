@@ -1,3 +1,5 @@
+import type { Logger } from "@zcode/contracts";
+
 export type ForkCommitFaultStage =
   | "afterChild"
   | "afterMessages"
@@ -8,6 +10,7 @@ export type ForkCommitFaultStage =
   | "beforeCommit";
 
 export interface SqliteSessionStoreOptions {
+  logger?: Logger;
   dbPath?: string;
   /** 仅供事务原子性测试；生产调用不得设置。 */
   forkCommitFaultAt?: ForkCommitFaultStage;

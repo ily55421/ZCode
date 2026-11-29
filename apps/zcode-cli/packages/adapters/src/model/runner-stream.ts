@@ -48,7 +48,7 @@ import {
   shouldRecordModelIO,
 } from "./runner-debug.js";
 import { sanitizeModelNetworkHeaders } from "./runner-network-headers.js";
-import { admitAttempt, type AttemptAdmission } from "./request-admission.js";
+import { admitAttempt, startModelStage, type AttemptAdmission } from "./request-admission.js";
 import {
   retryAttemptLoopContinues,
   retryBudgetAllows,
@@ -301,6 +301,12 @@ export async function* runStreamText(input: {
         model: { providerId: String(resolved.providerId), modelId: String(resolved.modelId) },
         signal: input.request.abortSignal,
         ...admissionWaitPublishers(statusContext, attempt, statusPublishOptions(input)),
+        observation: {
+          logger: input.logger,
+          context: statusContext,
+          attempt,
+          trace: input.request.traceContext,
+        },
       });
     } catch (admitError) {
       attemptAbortController.cleanup();
@@ -331,6 +337,16 @@ export async function* runStreamText(input: {
       });
     }
 
+    const finishSetup = startModelStage(
+      input.logger,
+      statusContext,
+      "setup",
+      attempt,
+      input.request.traceContext,
+    );
+    let finishAssembly: ReturnType<typeof startModelStage> | undefined;
+    let chunkCount = 0;
+    let assemblyDurationMs = 0;
     try {
       resolved = await resolveModelForAttempt({
         attempt,
@@ -367,6 +383,14 @@ export async function* runStreamText(input: {
       const streamResult = input.runtime.streamText(options);
       result = streamResult;
       streamIterator = streamResult.fullStream[Symbol.asyncIterator]();
+      finishSetup("completed");
+      finishAssembly = startModelStage(
+        input.logger,
+        statusContext,
+        "stream_assembly",
+        attempt,
+        input.request.traceContext,
+      );
 
       while (true) {
         const next = await readNextWithStreamIdleTimeout(streamIterator, {
@@ -409,6 +433,8 @@ export async function* runStreamText(input: {
           );
         }
 
+        chunkCount = Math.min(Number.MAX_SAFE_INTEGER, chunkCount + 1);
+        const assemblyStarted = performance.now();
         let event: Awaited<ReturnType<typeof handleStreamChunk>>;
         try {
           event = await handleStreamChunk({
@@ -429,7 +455,9 @@ export async function* runStreamText(input: {
             statusContext,
             toolCallAssembler,
           });
+          assemblyDurationMs += Math.max(0, performance.now() - assemblyStarted);
         } catch (error) {
+          assemblyDurationMs += Math.max(0, performance.now() - assemblyStarted);
           const directToolCommit = compactDirectToolCallCommitEvent(input.request, next.value);
           if (directToolCommit) {
             // 完整 direct tool-call 已是 provider 事件；name/input 校验即使抛错，
@@ -515,12 +543,19 @@ export async function* runStreamText(input: {
         continue;
       }
 
-      const flushedEvents = applyStreamEventsToRetryBoundary({
-        emittedRetryBoundaryEvent,
-        events: toolCallAssembler.flush(),
-        pendingRetrySafeEvents,
-        preserveProviderStreamBoundaries: input.request.preserveProviderStreamBoundaries,
-      });
+      const flushStarted = performance.now();
+      let flushedEvents: ReturnType<typeof applyStreamEventsToRetryBoundary>;
+      try {
+        flushedEvents = applyStreamEventsToRetryBoundary({
+          emittedRetryBoundaryEvent,
+          events: toolCallAssembler.flush(),
+          pendingRetrySafeEvents,
+          preserveProviderStreamBoundaries: input.request.preserveProviderStreamBoundaries,
+        });
+      } finally {
+        // EOF 的最终组装也属于 assembly；后面的 yield 仍不计入组装耗时。
+        assemblyDurationMs += Math.max(0, performance.now() - flushStarted);
+      }
       emittedEvent = emittedEvent || flushedEvents.emittedEvent;
       emittedRetryBoundaryEvent =
         emittedRetryBoundaryEvent || flushedEvents.emittedRetryBoundaryEvent;
@@ -991,6 +1026,22 @@ export async function* runStreamText(input: {
         attempt -= 1;
       }
     } finally {
+      finishSetup(input.request.abortSignal?.aborted ? "cancelled" : "failed");
+      // 摘要只输出固定计数；消费者暂停在 yield 的时间不计入 assemblyDurationMs。
+      finishAssembly?.(
+        input.request.abortSignal?.aborted || (!streamReachedNaturalEnd && !attemptFailed)
+          ? "cancelled"
+          : attemptFailed || emittedError
+            ? "failed"
+            : "completed",
+        {
+          chunkCount,
+          assemblyDurationMs,
+          textDeltaChars: diagnostics.textDeltaChars,
+          reasoningDeltaChars: diagnostics.reasoningDeltaChars,
+          toolCallCount: diagnostics.toolCallCount,
+        },
+      );
       if (
         !streamReachedNaturalEnd &&
         (attemptFailed || input.request.preserveProviderStreamBoundaries === true)

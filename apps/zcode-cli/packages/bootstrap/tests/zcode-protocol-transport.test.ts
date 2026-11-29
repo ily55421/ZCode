@@ -1,9 +1,132 @@
-import { PassThrough } from "node:stream";
+import { PassThrough, Writable } from "node:stream";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createNodeLoggerFactory, flushLocalLogs } from "@zcode/adapters/logging";
 import { describe, expect, it, vi } from "vitest";
 import { zcodeProtocolMethods, type ZCodeProtocolMessage } from "@zcode/shared";
 import { ZCodeProtocolNdjsonConnection } from "../src/zcode-protocol/transport.js";
 
 describe("ZCodeProtocolNdjsonConnection", () => {
+  it("persists local write, observation drop and trace counters without payload", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-protocol-write-"));
+    const input = new PassThrough();
+    const output = new PassThrough({ highWaterMark: 1 });
+    const logger = createNodeLoggerFactory({ logDir }).createLogger("protocol");
+    const connection = new ZCodeProtocolNdjsonConnection({
+      input,
+      output,
+      logger,
+      traceContext: {
+        traceId: "trace-protocol" as never,
+        attributes: { secret: "private-attribute" },
+      },
+      handleMessage: async () => undefined,
+    });
+    try {
+      connection.start();
+      output.write("x".repeat(256 * 1024));
+      connection.send({
+        method: "process/networkRequests",
+        params: { captureId: "one", records: [], dropped: 0 },
+      });
+      connection.send({ id: 1, result: { text: "private-body" } });
+      output.resume();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      input.end();
+      await connection.waitForClose();
+      await flushLocalLogs();
+      const files = await readdir(logDir);
+      const contents = (
+        await Promise.all(files.map((file) => readFile(join(logDir, file), "utf8")))
+      ).join("");
+      const entries = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .map((entry) => ({ ...entry.context, ...entry }));
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toMatchObject({
+        event: "io.protocol.write.summary",
+        traceId: "trace-protocol",
+        writeCount: 1,
+        callbackCount: 1,
+        observationDroppedCount: 1,
+        backpressureCount: 1,
+        pendingWrites: 0,
+      });
+      expect(entries[0].encodingDurationMs).toBeGreaterThanOrEqual(0);
+      expect(entries[0].callbackDurationMs).toBeGreaterThanOrEqual(0);
+      expect(contents).not.toContain("private-");
+    } finally {
+      output.destroy();
+      await flushLocalLogs();
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates a throwing logger from protocol close", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    output.resume();
+    const info = vi.fn(() => {
+      throw new Error("diagnostic failure");
+    });
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const connection = new ZCodeProtocolNdjsonConnection({
+      input,
+      output,
+      logger,
+      handleMessage: async () => undefined,
+    });
+    connection.start();
+    connection.send({ id: "response", result: {} });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    input.end();
+    await expect(connection.waitForClose()).resolves.toBeUndefined();
+    expect(info).toHaveBeenCalledOnce();
+    output.destroy();
+  });
+
+  it("bounds write summaries and separates admission from callbacks under backpressure", async () => {
+    const input = new PassThrough();
+    const info = vi.fn();
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const callbacks: Array<(error?: Error | null) => void> = [];
+    const output = new Writable({
+      highWaterMark: 1,
+      write(_chunk, _encoding, callback) {
+        callbacks.push(callback);
+      },
+    });
+    const connection = new ZCodeProtocolNdjsonConnection({
+      input,
+      output,
+      logger,
+      handleMessage: async () => undefined,
+    });
+    connection.start();
+    for (let id = 0; id < 100; id++)
+      connection.send({ id, result: { text: "private-protocol-body" } });
+    const before = info.mock.calls
+      .map((call) => call[1])
+      .filter((record) => record?.event === "io.protocol.write.summary");
+    expect(before.length).toBeLessThan(5);
+    while (callbacks.length) callbacks.shift()!();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    input.end();
+    await connection.waitForClose();
+    const records = info.mock.calls
+      .map((call) => call[1])
+      .filter((record) => record?.event === "io.protocol.write.summary");
+    expect(records.length).toBeGreaterThan(0);
+    expect(records.reduce((sum, record) => sum + record.writeCount, 0)).toBe(100);
+    expect(records.reduce((sum, record) => sum + record.callbackCount, 0)).toBe(100);
+    expect(records.reduce((sum, record) => sum + record.backpressureCount, 0)).toBe(100);
+    expect(records.reduce((sum, record) => sum + record.pendingWrites, 0)).toBe(0);
+    expect(JSON.stringify(records)).not.toContain("private-protocol-body");
+    output.destroy();
+  });
   it("stdout 背压时丢弃观测批次，业务响应仍可写入", () => {
     const output = new PassThrough({ highWaterMark: 1 });
     const connection = new ZCodeProtocolNdjsonConnection({

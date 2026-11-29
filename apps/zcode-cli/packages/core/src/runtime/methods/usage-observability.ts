@@ -1,3 +1,4 @@
+import { createChildTraceContext, type LogContext } from "@zcode/contracts";
 import {
   CoreErrorType,
   SessionEventType,
@@ -10,6 +11,7 @@ import type {
   Model,
   ModelUsage,
   SessionEvent,
+  SessionEventSink,
   ToolCallId,
   TraceContext,
   TurnId,
@@ -453,4 +455,232 @@ function stringValue(value: unknown): string | undefined {
 
 function numberValue(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+export const SUMMARY_SESSION_EVENT_TYPES = new Set<SessionEventType>([
+  SessionEventType.ModelStreaming,
+  SessionEventType.ModelNetworkStatus,
+  SessionEventType.StreamingToolLedgerUpdated,
+  SessionEventType.ToolCallProgress,
+]);
+
+export type RuntimePipelineStage =
+  | "model.tool_input"
+  | "model.tool_call_drain"
+  | "streaming.drain"
+  | "streaming.abandon"
+  | "settlement.usage"
+  | "settlement.media"
+  | "settlement.part"
+  | "settlement.checkpoint"
+  | "settlement.anchor"
+  | "settlement.ledger"
+  | "settlement.follow_up"
+  | "settlement.attachments"
+  | "continuation.tail"
+  | "continuation.warnings"
+  | "continuation.step_finish"
+  | "continuation.guide_drain"
+  | "preparation.mcp"
+  | "preparation.attachments"
+  | "preparation.microcompact"
+  | "preparation.autocompact"
+  | "preparation.compaction_guard"
+  | "preparation.announcements"
+  | "preparation.prompt_snapshot";
+
+export function logPipelineDiagnostic(
+  runtime: AgentRuntimeInternal,
+  message: string,
+  context: LogContext,
+  level: "info" | "warn" | "debug" = "info",
+): void {
+  try {
+    runtime.logger?.[level](message, context);
+  } catch {
+    // 原因：诊断写入失败不能改变事件发布和恢复语义。
+  }
+}
+
+export function beginRuntimeStage(
+  runtime: AgentRuntimeInternal,
+  trace: TraceContext,
+  stage: RuntimePipelineStage,
+  facts: LogContext = {},
+): (outcome?: "completed" | "error" | "cancelled" | "skipped", finalFacts?: LogContext) => void {
+  const context = createChildTraceContext(trace);
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  let finished = false;
+  const write = (event: string, fields: LogContext) => {
+    try {
+      runtime.logger?.info("Runtime pipeline stage", {
+        ...traceContextToLogContext(context),
+        ...facts,
+        ...fields,
+        event,
+        module: "core.runtime",
+        pipelineSchemaVersion: 1,
+        stage,
+        startedAt,
+      });
+    } catch {
+      // 原因：自定义 logger 也可能抛错，诊断不能改变执行与恢复的顺序。
+    }
+  };
+  write("runtime.pipeline.stage.started", { status: "started" });
+  return (outcome = "completed", finalFacts = {}) => {
+    if (finished) return;
+    finished = true;
+    write("runtime.pipeline.stage.finished", {
+      ...finalFacts,
+      endedAt: new Date().toISOString(),
+      durationMs: Math.max(0, performance.now() - started),
+      outcome,
+      status: outcome === "error" ? "failed" : outcome === "skipped" ? "completed" : outcome,
+    });
+  };
+}
+
+export async function observeRuntimeStage<T>(
+  runtime: AgentRuntimeInternal,
+  trace: TraceContext,
+  stage: RuntimePipelineStage,
+  action: () => T | Promise<T>,
+  facts: LogContext = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  const finish = beginRuntimeStage(runtime, trace, stage, facts);
+  try {
+    const result = await action();
+    finish(signal?.aborted ? "cancelled" : "completed");
+    return result;
+  } catch (error) {
+    finish(signal?.aborted ? "cancelled" : "error");
+    throw error;
+  }
+}
+
+interface SinkPipelineTotal {
+  traceContext: TraceContext;
+  sinkIndex: number;
+  count: number;
+  failed: number;
+  durationMs: number;
+  maxDurationMs: number;
+  firstSessionEventSequenceNumber: number;
+  lastSessionEventSequenceNumber: number;
+}
+
+const sinkPipelineTotals = new WeakMap<AgentRuntimeInternal, Map<string, SinkPipelineTotal>>();
+const sinkPipelineIds = new WeakMap<
+  AgentRuntimeInternal,
+  { nextId: number; ids: WeakMap<SessionEventSink, number> }
+>();
+
+export async function notifyEventSinks(
+  this: AgentRuntimeInternal,
+  event: SessionEvent,
+  traceContext: TraceContext,
+): Promise<void> {
+  let totals = sinkPipelineTotals.get(this);
+  if (!totals) {
+    totals = new Map();
+    sinkPipelineTotals.set(this, totals);
+  }
+  let identities = sinkPipelineIds.get(this);
+  if (!identities) {
+    identities = { nextId: 0, ids: new WeakMap() };
+    sinkPipelineIds.set(this, identities);
+  }
+  for (const sink of this.eventSinks) {
+    const started = performance.now();
+    // 原因：订阅移除会改变 Set 的遍历位置，稳定弱引用编号避免把不同 sink 的统计合并。
+    let index = identities.ids.get(sink);
+    if (index === undefined) {
+      index = identities.nextId++;
+      identities.ids.set(sink, index);
+    }
+    const key = [
+      event.sessionId,
+      traceContext.turnId,
+      traceContext.logicalCallId,
+      traceContext.requestId,
+      traceContext.spanId,
+      index,
+    ].join(":");
+    let failed = false;
+    try {
+      await sink.onSessionEvent(event);
+    } catch (error) {
+      failed = true;
+      logPipelineDiagnostic(
+        this,
+        "Session event sink failed",
+        {
+          ...traceContextToLogContext(traceContext),
+          errorMessage: error instanceof Error ? error.message : String(error),
+          event: "session_event_sink.failed",
+          module: "core.runtime",
+          sessionEventType: event.type,
+          status: "failed",
+        },
+        "warn",
+      );
+    } finally {
+      const duration = Math.max(0, performance.now() - started);
+      // 原因：await 期间另一事件可能刷新汇总，完成后再合并可避免更新已摘除的统计对象。
+      const total = totals.get(key) ?? {
+        traceContext: { ...traceContext },
+        sinkIndex: index,
+        count: 0,
+        failed: 0,
+        durationMs: 0,
+        maxDurationMs: 0,
+        firstSessionEventSequenceNumber: event.sequenceNumber,
+        lastSessionEventSequenceNumber: event.sequenceNumber,
+      };
+      total.count++;
+      total.failed += Number(failed);
+      total.firstSessionEventSequenceNumber = Math.min(
+        total.firstSessionEventSequenceNumber,
+        event.sequenceNumber,
+      );
+      total.lastSessionEventSequenceNumber = Math.max(
+        total.lastSessionEventSequenceNumber,
+        event.sequenceNumber,
+      );
+      total.durationMs += duration;
+      total.maxDurationMs = Math.max(total.maxDurationMs, duration);
+      totals.set(key, total);
+    }
+  }
+  if (
+    !SUMMARY_SESSION_EVENT_TYPES.has(event.type) ||
+    totals.size >= 100 ||
+    [...totals.values()].some((total) => total.count >= 100)
+  ) {
+    flushSinkPipelineTotals(this, "event_boundary");
+  }
+}
+
+export function flushSinkPipelineTotals(
+  runtime: AgentRuntimeInternal,
+  reason: "event_boundary" | "runtime_close",
+): void {
+  const totals = sinkPipelineTotals.get(runtime);
+  if (!totals) return;
+  for (const total of totals.values()) {
+    const { traceContext: producerTrace, ...summary } = total;
+    logPipelineDiagnostic(runtime, "Session event sink summary", {
+      ...traceContextToLogContext(producerTrace),
+      event: "runtime.event.sink.summary",
+      module: "core.runtime",
+      pipelineSchemaVersion: 1,
+      ...summary,
+      flushReason: reason,
+      status: total.failed > 0 ? "failed" : "completed",
+    });
+  }
+  totals.clear();
 }

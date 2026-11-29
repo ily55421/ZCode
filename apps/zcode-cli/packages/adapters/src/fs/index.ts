@@ -5,11 +5,22 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { RgArg, RipgrepBufferedResult } from "ripgrep";
 import {
+  getCurrentTraceContext,
   createFileSystemError,
   isFileSystemPortError,
   type FileSystemNodeKind,
@@ -37,7 +48,11 @@ import {
   type FileSystemStatResult,
   type FileSystemWriteTextRequest,
   type FileSystemWriteTextResult,
+  type FileSystemOperationOptions,
+  type TraceContext,
+  type Logger,
 } from "@zcode/contracts";
+import { createNodeLoggerFactory } from "../logging/index.js";
 import {
   applyRequestedLineEndings,
   decodeTextBuffer,
@@ -47,7 +62,11 @@ import {
   shouldNormalizeLineEndings,
 } from "./text-metadata.js";
 import { readTextFileRangeFromNode } from "./text-range-reader.js";
-import { assertNoSymlinkBetween, getNodeErrorCode, SymlinkWriteRefusedError } from "./symlink-guard.js";
+import {
+  assertNoSymlinkBetween,
+  getNodeErrorCode,
+  SymlinkWriteRefusedError,
+} from "./symlink-guard.js";
 import { maybeThrowStorageFsFault } from "../storage/fs-fault-injection.js";
 
 const DEFAULT_GLOB_MAX_RESULTS = 100;
@@ -112,10 +131,70 @@ function serializeError(error) {
 
 export interface NodeFileSystemAdapterOptions {
   textSearchEngine?: "ripgrep" | "javascript";
+  logger?: Logger;
 }
 
 export class NodeFileSystemAdapter implements FileSystemPort {
-  constructor(private readonly adapterOptions: NodeFileSystemAdapterOptions = {}) {}
+  private readonly logger: Logger;
+  constructor(private readonly adapterOptions: NodeFileSystemAdapterOptions = {}) {
+    this.logger = adapterOptions.logger ?? createNodeLoggerFactory().createLogger("adapters.fs");
+  }
+
+  private observe(
+    operation:
+      | "search_files"
+      | "search_text"
+      | "read_text"
+      | "read_binary"
+      | "read_text_range"
+      | "write_text"
+      | "list_directory",
+    trace: TraceContext | undefined,
+    options?: FileSystemOperationOptions,
+  ) {
+    trace = options?.context?.trace ?? trace ?? getCurrentTraceContext();
+    const logger = options?.context?.logger ?? this.logger;
+    const startedAt = new Date().toISOString();
+    const started = performance.now();
+    let status: "completed" | "failed" | "cancelled" = "failed";
+    const counts: Record<string, number> = {};
+    return {
+      counts,
+      completed: () => {
+        status = "completed";
+      },
+      finish: () => {
+        try {
+          logger.info("File system IO stage", {
+            event: `io.fs.${operation}`,
+            module: "adapters.fs",
+            stage: operation,
+            traceId: trace?.traceId,
+            spanId: trace?.spanId,
+            parentSpanId: trace?.parentSpanId,
+            sessionId: trace?.sessionId,
+            turnId: trace?.turnId,
+            queryId: trace?.queryId,
+            stepId: trace?.stepId,
+            logicalCallId: trace?.logicalCallId,
+            requestId: trace?.requestId,
+            batchId: trace?.batchId,
+            toolCallId:
+              typeof trace?.attributes?.toolCallId === "string"
+                ? trace.attributes.toolCallId
+                : undefined,
+            startedAt,
+            endedAt: new Date().toISOString(),
+            durationMs: Math.max(0, performance.now() - started),
+            status: status === "failed" && options?.signal?.aborted ? "cancelled" : status,
+            ...counts,
+          });
+        } catch {
+          /* 诊断失败不影响搜索、文件写入或原始错误 */
+        }
+      },
+    };
+  }
 
   async createDirectory(
     request: FileSystemCreateDirectoryRequest,
@@ -154,7 +233,22 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     }
   }
 
-  async readTextFile(request: FileSystemReadTextRequest): Promise<FileSystemReadTextResult> {
+  async readTextFile(
+    request: FileSystemReadTextRequest,
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemReadTextResult> {
+    const phase = this.observe("read_text", request.trace, options);
+    try {
+      return await this.readTextFileObserved(request, phase);
+    } finally {
+      phase.finish();
+    }
+  }
+
+  private async readTextFileObserved(
+    request: FileSystemReadTextRequest,
+    phase: ReturnType<NodeFileSystemAdapter["observe"]>,
+  ): Promise<FileSystemReadTextResult> {
     const path = resolveAbsoluteRequestPath(request.path);
 
     try {
@@ -177,12 +271,15 @@ export class NodeFileSystemAdapter implements FileSystemPort {
       const maxBytes = request.maxBytes;
       const truncated = maxBytes !== undefined && info.size > maxBytes;
       const buffer = truncated ? await readFirstBytes(path, maxBytes) : await readFile(path);
+      phase.counts.bytesRead = buffer.byteLength;
       const decoded = decodeTextBuffer({ buffer, encoding: request.encoding, path });
       const rawContent = decoded.content;
       const encoding = decoded.encoding;
       const isText = shouldNormalizeLineEndings(encoding);
       const lineEndings = isText ? detectLineEndings(rawContent) : undefined;
       const content = isText ? normalizeLineEndings(rawContent) : rawContent;
+      phase.counts.returnedChars = content.length;
+      phase.completed();
 
       return {
         path,
@@ -204,7 +301,24 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     }
   }
 
-  async readBinaryFile(request: FileSystemReadBytesRequest): Promise<FileSystemReadBytesResult> {
+  async readBinaryFile(
+    request: FileSystemReadBytesRequest,
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemReadBytesResult> {
+    const phase = this.observe("read_binary", request.trace, options);
+    try {
+      const result = await this.readBinaryFileObserved(request);
+      phase.counts.bytesRead = result.bytesRead;
+      phase.completed();
+      return result;
+    } finally {
+      phase.finish();
+    }
+  }
+
+  private async readBinaryFileObserved(
+    request: FileSystemReadBytesRequest,
+  ): Promise<FileSystemReadBytesResult> {
     const path = resolveAbsoluteRequestPath(request.path);
 
     try {
@@ -263,7 +377,24 @@ export class NodeFileSystemAdapter implements FileSystemPort {
 
   async readTextFileRange(
     request: FileSystemReadTextRangeRequest,
-    options?: { signal?: AbortSignal },
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemReadTextRangeResult> {
+    const phase = this.observe("read_text_range", request.trace, options);
+    try {
+      const result = await this.readTextFileRangeObserved(request, options);
+      phase.counts.bytesRead = result.bytesRead;
+      phase.counts.returnedLines = result.lineCount;
+      phase.counts.returnedChars = result.content.length;
+      phase.completed();
+      return result;
+    } finally {
+      phase.finish();
+    }
+  }
+
+  private async readTextFileRangeObserved(
+    request: FileSystemReadTextRangeRequest,
+    options?: FileSystemOperationOptions,
   ): Promise<FileSystemReadTextRangeResult> {
     const path = resolveAbsoluteRequestPath(request.path);
 
@@ -290,7 +421,24 @@ export class NodeFileSystemAdapter implements FileSystemPort {
     }
   }
 
-  async writeTextFile(request: FileSystemWriteTextRequest): Promise<FileSystemWriteTextResult> {
+  async writeTextFile(
+    request: FileSystemWriteTextRequest,
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemWriteTextResult> {
+    const phase = this.observe("write_text", request.trace, options);
+    try {
+      const result = await this.writeTextFileObserved(request, phase);
+      phase.completed();
+      return result;
+    } finally {
+      phase.finish();
+    }
+  }
+
+  private async writeTextFileObserved(
+    request: FileSystemWriteTextRequest,
+    phase: ReturnType<NodeFileSystemAdapter["observe"]>,
+  ): Promise<FileSystemWriteTextResult> {
     const path = resolveAbsoluteRequestPath(request.path);
     const encoding = request.encoding ?? "utf8";
     const textContent = applyRequestedLineEndings(request.content, request.lineEndings);
@@ -322,6 +470,7 @@ export class NodeFileSystemAdapter implements FileSystemPort {
         maybeThrowStorageFsFault({ operation: "writeFile", path });
         await writeFile(path, content);
       }
+      phase.counts.bytesWritten = content.byteLength;
 
       const info = await stat(path);
       return {
@@ -365,7 +514,22 @@ export class NodeFileSystemAdapter implements FileSystemPort {
 
   async listDirectory(
     request: FileSystemListDirectoryRequest,
-    options?: { signal?: AbortSignal },
+    options?: FileSystemOperationOptions,
+  ): Promise<FileSystemListDirectoryResult> {
+    const phase = this.observe("list_directory", request.trace, options);
+    try {
+      const result = await this.listDirectoryObserved(request, options);
+      phase.counts.returnedCount = result.numEntries;
+      phase.completed();
+      return result;
+    } finally {
+      phase.finish();
+    }
+  }
+
+  private async listDirectoryObserved(
+    request: FileSystemListDirectoryRequest,
+    options?: FileSystemOperationOptions,
   ): Promise<FileSystemListDirectoryResult> {
     const path = resolveAbsoluteRequestPath(request.path);
     const startedAt = Date.now();
@@ -404,81 +568,106 @@ export class NodeFileSystemAdapter implements FileSystemPort {
 
   async searchFiles(
     request: FileSystemSearchFilesRequest,
-    options?: { signal?: AbortSignal },
+    options?: FileSystemOperationOptions,
   ): Promise<FileSystemSearchFilesResult> {
-    const path = resolveAbsoluteRequestPath(request.path);
-    const pattern = request.pattern.trim();
-    const startedAt = Date.now();
-
-    if (pattern.length === 0) {
-      throw createFileSystemError({
-        code: "invalid_pattern",
-        path,
-        message: "Glob pattern must not be empty",
-      });
-    }
-
+    const phase = this.observe("search_files", request.trace, options);
+    phase.counts.scannedFiles = 0;
+    phase.counts.matchedFiles = 0;
     try {
-      throwIfAborted(options?.signal);
-      const rootInfo = await stat(path);
-      if (!rootInfo.isDirectory()) {
+      const path = resolveAbsoluteRequestPath(request.path);
+      const pattern = request.pattern.trim();
+      const startedAt = Date.now();
+
+      if (pattern.length === 0) {
         throw createFileSystemError({
-          code: "not_file",
+          code: "invalid_pattern",
           path,
-          message: `Glob search path must be a directory: ${path}`,
+          message: "Glob pattern must not be empty",
         });
       }
 
-      const matcher = createGlobMatcher(pattern);
-      const matches: Array<{ path: string; mtimeMs: number }> = [];
-
-      await walkFiles(path, options?.signal, async (filePath, info) => {
-        const relativePath = toPosixRelative(path, filePath);
-        if (matcher(relativePath, basename(filePath))) {
-          matches.push({ path: filePath, mtimeMs: Number(info.mtimeMs) });
+      try {
+        throwIfAborted(options?.signal);
+        const rootInfo = await stat(path);
+        if (!rootInfo.isDirectory()) {
+          throw createFileSystemError({
+            code: "not_file",
+            path,
+            message: `Glob search path must be a directory: ${path}`,
+          });
         }
-      });
 
-      matches.sort((left, right) => {
-        const timeComparison = right.mtimeMs - left.mtimeMs;
-        return timeComparison === 0 ? left.path.localeCompare(right.path) : timeComparison;
-      });
+        const matcher = createGlobMatcher(pattern);
+        const matches: Array<{ path: string; mtimeMs: number }> = [];
 
-      const offset = request.offset ?? 0;
-      const maxResults = request.maxResults ?? DEFAULT_GLOB_MAX_RESULTS;
-      const files = matches.slice(offset, offset + maxResults).map((match) => match.path);
+        await walkFiles(path, options?.signal, async (filePath, info) => {
+          phase.counts.scannedFiles = Math.min(
+            Number.MAX_SAFE_INTEGER,
+            phase.counts.scannedFiles! + 1,
+          );
+          const relativePath = toPosixRelative(path, filePath);
+          if (matcher(relativePath, basename(filePath))) {
+            matches.push({ path: filePath, mtimeMs: Number(info.mtimeMs) });
+          }
+        });
 
-      return {
-        path,
-        pattern,
-        durationMs: Math.max(0, Date.now() - startedAt),
-        files,
-        numFiles: files.length,
-        truncated: matches.length > offset + maxResults,
-      };
-    } catch (error) {
-      throw toFileSystemError(error, path);
+        matches.sort((left, right) => {
+          const timeComparison = right.mtimeMs - left.mtimeMs;
+          return timeComparison === 0 ? left.path.localeCompare(right.path) : timeComparison;
+        });
+
+        const offset = request.offset ?? 0;
+        const maxResults = request.maxResults ?? DEFAULT_GLOB_MAX_RESULTS;
+        const files = matches.slice(offset, offset + maxResults).map((match) => match.path);
+        phase.counts.matchedFiles = matches.length;
+        phase.counts.returnedCount = files.length;
+        phase.completed();
+
+        return {
+          path,
+          pattern,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          files,
+          numFiles: files.length,
+          truncated: matches.length > offset + maxResults,
+        };
+      } catch (error) {
+        throw toFileSystemError(error, path);
+      }
+    } finally {
+      // 搜索在校验、取消或 IO 失败时也必须闭合，且诊断不能覆盖原始错误。
+      phase.finish();
     }
   }
 
   async searchText(
     request: FileSystemSearchTextRequest,
-    options?: { signal?: AbortSignal },
+    options?: FileSystemOperationOptions,
   ): Promise<FileSystemSearchTextResult> {
-    const path = resolveAbsoluteRequestPath(request.path);
-    const normalizedRequest = request.path === path ? request : { ...request, path };
-
-    if (this.adapterOptions.textSearchEngine === "javascript") {
-      return searchTextWithJavaScript(normalizedRequest, options?.signal);
-    }
-
+    const phase = this.observe("search_text", request.trace, options);
     try {
-      return await searchTextWithRipgrep(normalizedRequest, options?.signal);
-    } catch (error) {
-      if (error instanceof RipgrepRuntimeFailure) {
-        return searchTextWithJavaScript(normalizedRequest, options?.signal);
+      const path = resolveAbsoluteRequestPath(request.path);
+      const normalizedRequest = request.path === path ? request : { ...request, path };
+      let result: FileSystemSearchTextResult;
+      if (this.adapterOptions.textSearchEngine === "javascript") {
+        result = await searchTextWithJavaScript(normalizedRequest, options?.signal, phase.counts);
+      } else {
+        try {
+          result = await searchTextWithRipgrep(normalizedRequest, options?.signal, phase.counts);
+        } catch (error) {
+          if (!(error instanceof RipgrepRuntimeFailure)) throw toFileSystemError(error, path);
+          phase.counts.fallbackCount = 1;
+          result = await searchTextWithJavaScript(normalizedRequest, options?.signal, phase.counts);
+        }
       }
-      throw toFileSystemError(error, path);
+      phase.counts.returnedCount =
+        result.mode === "files_with_matches" ? result.files.length : result.entries.length;
+      phase.counts.returnedFiles = result.files.length;
+      phase.counts.matchedCount = result.numMatches;
+      phase.completed();
+      return result;
+    } finally {
+      phase.finish();
     }
   }
 
@@ -522,6 +711,7 @@ export function setRipgrepTimeoutMsForTests(timeoutMs: number | undefined): () =
 async function searchTextWithRipgrep(
   request: FileSystemSearchTextRequest,
   signal?: AbortSignal,
+  counts: Record<string, number> = {},
 ): Promise<FileSystemSearchTextResult> {
   const path = resolveAbsoluteRequestPath(request.path);
   const pattern = request.pattern.trim();
@@ -554,6 +744,9 @@ async function searchTextWithRipgrep(
   const mode = request.outputMode ?? "files_with_matches";
   const plan = createRipgrepSearchPlan(path, rootInfo, request, mode);
   const result = await runBundledRipgrep(plan.args, plan.preopens, { signal });
+  // ripgrep 只返回匹配输出，不能把匹配文件数冒充扫描文件数或磁盘读取字节。
+  counts.stdoutBytes = Buffer.byteLength(result.stdout);
+  counts.stderrBytes = Buffer.byteLength(result.stderr);
   throwIfAborted(signal);
 
   if (result.code === 2) {
@@ -588,6 +781,7 @@ async function searchTextWithRipgrep(
 async function searchTextWithJavaScript(
   request: FileSystemSearchTextRequest,
   signal?: AbortSignal,
+  counts: Record<string, number> = {},
 ): Promise<FileSystemSearchTextResult> {
   const path = resolveAbsoluteRequestPath(request.path);
   const pattern = request.pattern.trim();
@@ -608,16 +802,20 @@ async function searchTextWithJavaScript(
     const mode = request.outputMode ?? "files_with_matches";
     const candidates = await collectTextSearchCandidates(path, rootInfo, request, signal);
 
-    const searchRequest =
-      mode === "content" ? request : { ...request, onlyMatching: false };
+    const searchRequest = mode === "content" ? request : { ...request, onlyMatching: false };
     const contentEntries: FileSystemSearchTextEntry[] = [];
     const countEntries: FileSystemSearchTextEntry[] = [];
     const matchingFiles: Array<{ path: string; mtimeMs: number }> = [];
     let numMatches = 0;
 
+    counts.scannedFiles = 0;
+    counts.bytesRead = 0;
     for (const candidate of candidates) {
       throwIfAborted(signal);
-      const content = await readFile(candidate.path, "utf8");
+      const buffer = await readFile(candidate.path);
+      counts.scannedFiles = Math.min(Number.MAX_SAFE_INTEGER, counts.scannedFiles + 1);
+      counts.bytesRead = Math.min(Number.MAX_SAFE_INTEGER, counts.bytesRead + buffer.byteLength);
+      const content = buffer.toString("utf8");
       if (looksBinary(content)) continue;
 
       const search = request.multiline
@@ -741,7 +939,9 @@ async function atomicWrite(path: string, content: Buffer): Promise<void> {
       constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
     ).catch((error: unknown) => {
       if (getNodeErrorCode(error) === "ELOOP") {
-        throw new SymlinkWriteRefusedError(`Refusing to write through symlink: ${path} (O_NOFOLLOW)`);
+        throw new SymlinkWriteRefusedError(
+          `Refusing to write through symlink: ${path} (O_NOFOLLOW)`,
+        );
       }
       throw error;
     });
@@ -1188,11 +1388,13 @@ function parseRipgrepJsonOutput(
         const lineNumber =
           typeof event.data?.line_number === "number" ? event.data.line_number : undefined;
         for (const submatch of submatches) {
-          entries.push(...createOnlyMatchingEntries({
-            path,
-            text: submatch.match?.text ?? "",
-            lineNumber,
-          }));
+          entries.push(
+            ...createOnlyMatchingEntries({
+              path,
+              text: submatch.match?.text ?? "",
+              lineNumber,
+            }),
+          );
         }
         continue;
       }
@@ -1604,8 +1806,8 @@ function createOnlyMatchingContentEntries(input: {
 }): FileSystemSearchTextEntry[] {
   const matchedLineIndexes = createMatchedLineIndexes(input.matches.ranges);
 
-  return createContextLineIndexes(input.lines.length, input.matches.ranges, input.request)
-    .flatMap((lineIndex) => {
+  return createContextLineIndexes(input.lines.length, input.matches.ranges, input.request).flatMap(
+    (lineIndex) => {
       const matchedEntries = input.matches.entriesByLine.get(lineIndex);
       if (matchedEntries) return matchedEntries;
       if (matchedLineIndexes.has(lineIndex)) return [];
@@ -1617,7 +1819,8 @@ function createOnlyMatchingContentEntries(input: {
           matched: false,
         },
       ];
-    });
+    },
+  );
 }
 
 function createContextLineIndexes(
@@ -1669,21 +1872,18 @@ function createOnlyMatchingEntries(input: {
 
   // ripgrep 只把 LF/CRLF 当作输出行边界；单独的 CR 是普通匹配文本。
   // 同时，跨行 match 内部的空行不生成 entry，但整段零长度 match 需要保留空 entry。
-  return input.text
-    .split(/\r?\n/)
-    .flatMap((line, index) =>
-      line.length === 0
-        ? []
-        : [
-            {
-              path: input.path,
-              lineNumber:
-                input.lineNumber === undefined ? undefined : input.lineNumber + index,
-              text: line,
-              matched: true,
-            },
-          ],
-    );
+  return input.text.split(/\r?\n/).flatMap((line, index) =>
+    line.length === 0
+      ? []
+      : [
+          {
+            path: input.path,
+            lineNumber: input.lineNumber === undefined ? undefined : input.lineNumber + index,
+            text: line,
+            matched: true,
+          },
+        ],
+  );
 }
 
 function splitRipgrepSearchLines(content: string): string[] {

@@ -11,6 +11,8 @@ import {
   type ModelStreamEvent as ModelEvent,
   type SessionStorePort,
   type ToolPart,
+  type Logger,
+  type LogContext,
 } from "@zcode/contracts";
 import { MessageHistoryImpl } from "../src/agent/message-history.js";
 import { hydrateMessageHistoryFromSession } from "../src/agent/session-history-hydrator.js";
@@ -45,6 +47,7 @@ function createFixture(
     delayEarlySchedule?: boolean;
     recordReadSnapshot?: boolean;
     physicalAttempts?: boolean;
+    inputLifecycle?: "complete" | "missing_end" | "error";
     scheduling?: "batch" | "readyQueue";
   } = {},
 ) {
@@ -144,6 +147,18 @@ function createFixture(
       metadata: { ...entry.metadata, name: "StreamReadLate", readOnly: false },
     });
   }
+  const logs: LogContext[] = [];
+  const logger: Logger = {
+    debug: () => undefined,
+    info: (_message, context) => {
+      if (context) logs.push(context);
+    },
+    warn: (_message, context) => {
+      if (context) logs.push(context);
+    },
+    error: () => undefined,
+    child: () => logger,
+  };
   const runtime = createTestAgentRuntime(
     sessionId,
     {
@@ -154,6 +169,7 @@ function createFixture(
       titleGeneration: { enabled: false },
     },
     {
+      logger,
       eventStore: createTestSessionEventStore(),
       sessionStore: store as unknown as SessionStorePort,
       toolRegistry: registry,
@@ -178,6 +194,13 @@ function createFixture(
           };
           if (requests.length === 1) {
             await publishAttempt("physical-one", 1);
+            if (options.inputLifecycle) {
+              yield { type: "tool_input_start", id: CALL_ID, toolName: "StreamRead" };
+              yield { type: "tool_input_delta", id: CALL_ID, delta: "{}" };
+              if (options.inputLifecycle === "error") throw new Error("Model request timed out.");
+              if (options.inputLifecycle === "complete")
+                yield { type: "tool_input_end", id: CALL_ID };
+            }
             yield {
               type: "tool_call",
               toolCall: options.wrapped
@@ -235,6 +258,7 @@ function createFixture(
   };
   return {
     runtime,
+    logs,
     parts,
     writes,
     requests,
@@ -262,6 +286,286 @@ function expectSingleRead(
 }
 
 describe("streaming tool attempt history", () => {
+  it("keeps sequence ranges ordered when sink completions arrive out of order", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    internal.eventSinks.add({
+      async onSessionEvent(event) {
+        if ((event.payload as { delta?: string }).delta === "first") {
+          reached.resolve();
+          await release.promise;
+        }
+      },
+    });
+    const trace = { ...internal.rootTraceContext, requestId: "out-of-order-sink" };
+    const pending = internal.appendEvent(
+      internal.createEvent(
+        SessionEventType.ModelStreaming,
+        { kind: "text_delta", delta: "first" },
+        trace,
+      ),
+      trace,
+    );
+    await reached.promise;
+    try {
+      await internal.appendEvent(
+        internal.createEvent(
+          SessionEventType.ModelStreaming,
+          { kind: "text_delta", delta: "second" },
+          trace,
+        ),
+        trace,
+      );
+    } finally {
+      release.resolve();
+      await pending;
+    }
+    await fixture.runtime.close();
+    for (const event of ["runtime.event.pipeline.summary", "runtime.event.sink.summary"]) {
+      expect(fixture.logs).toContainEqual(
+        expect.objectContaining({
+          event,
+          requestId: trace.requestId,
+          firstSessionEventSequenceNumber: 1,
+          lastSessionEventSequenceNumber: 2,
+        }),
+      );
+    }
+  });
+
+  it("flushes sub-threshold event and sink diagnostics when the runtime closes", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    internal.eventSinks.add({ onSessionEvent: async () => {} });
+    const trace = { ...internal.rootTraceContext, requestId: "closing-aggregate" };
+    await internal.appendEvent(
+      internal.createEvent(
+        SessionEventType.ModelStreaming,
+        { kind: "text_delta", delta: "fixture" },
+        trace,
+      ),
+      trace,
+    );
+    expect(fixture.logs.some((entry) => entry.event === "runtime.event.pipeline.summary")).toBe(
+      false,
+    );
+    await fixture.runtime.close();
+    await fixture.runtime.close();
+    for (const event of ["runtime.event.pipeline.summary", "runtime.event.sink.summary"]) {
+      const records = fixture.logs.filter(
+        (entry) => entry.event === event && entry.requestId === trace.requestId,
+      );
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ flushReason: "runtime_close", status: "completed" });
+    }
+  });
+
+  it("keeps sink identities stable when an earlier subscription is removed", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    const firstSink = { onSessionEvent: async () => {} };
+    internal.eventSinks.add(firstSink);
+    internal.eventSinks.add({ onSessionEvent: async () => {} });
+    const trace = { ...internal.rootTraceContext, requestId: "sink-identities" };
+    await internal.appendEvent(
+      internal.createEvent(
+        SessionEventType.ModelStreaming,
+        { kind: "text_delta", delta: "fixture" },
+        trace,
+      ),
+      trace,
+    );
+    internal.eventSinks.delete(firstSink);
+    await internal.appendEvent(
+      internal.createEvent(SessionEventType.SessionTitleUpdated, { title: "fixture" }, trace),
+      trace,
+    );
+    const summaries = fixture.logs.filter(
+      (entry) =>
+        entry.event === "runtime.event.sink.summary" && entry.requestId === trace.requestId,
+    );
+    expect(summaries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sinkIndex: 0, count: 1 }),
+        expect.objectContaining({ sinkIndex: 1, count: 2 }),
+      ]),
+    );
+  });
+
+  it("keeps aggregate producer traces when a later physical request triggers flushing", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    internal.eventSinks.add({ onSessionEvent: async () => {} });
+    const first = { ...internal.rootTraceContext, requestId: "aggregate-first" };
+    const next = { ...internal.rootTraceContext, requestId: "aggregate-next" };
+    const event = internal.createEvent(
+      SessionEventType.ModelStreaming,
+      { kind: "text_delta", delta: "fixture" },
+      first,
+    );
+    await internal.appendEvent(event, first);
+    await internal.appendEvent(
+      internal.createEvent(SessionEventType.SessionTitleUpdated, { title: "fixture" }, next),
+      next,
+    );
+    expect(fixture.logs).toContainEqual(
+      expect.objectContaining({
+        event: "runtime.event.pipeline.summary",
+        requestId: first.requestId,
+        firstSessionEventSequenceNumber: expect.any(Number),
+        eventCount: 1,
+      }),
+    );
+    expect(fixture.logs).toContainEqual(
+      expect.objectContaining({
+        event: "runtime.event.sink.summary",
+        requestId: first.requestId,
+        count: 1,
+      }),
+    );
+  });
+
+  it("retains a sink completion when another event flushes during its await", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    internal.eventSinks.add({
+      async onSessionEvent(event) {
+        if (event.type === SessionEventType.ModelStreaming) {
+          reached.resolve();
+          await release.promise;
+        }
+      },
+    });
+    const trace = { ...internal.rootTraceContext, requestId: "concurrent-sink" };
+    const pending = internal.appendEvent(
+      internal.createEvent(
+        SessionEventType.ModelStreaming,
+        { kind: "text_delta", delta: "fixture" },
+        trace,
+      ),
+      trace,
+    );
+    await reached.promise;
+    try {
+      await internal.appendEvent(
+        internal.createEvent(SessionEventType.SessionTitleUpdated, { title: "fixture" }, trace),
+        trace,
+      );
+    } finally {
+      release.resolve();
+      await pending;
+    }
+    await internal.appendEvent(
+      internal.createEvent(SessionEventType.SessionTitleUpdated, { title: "fixture" }, trace),
+      trace,
+    );
+    const summaries = fixture.logs.filter(
+      (entry) =>
+        entry.event === "runtime.event.sink.summary" && entry.requestId === trace.requestId,
+    );
+    expect(summaries.reduce((count, entry) => count + Number(entry.count), 0)).toBe(3);
+    expect(summaries.every((entry) => Number(entry.count) > 0)).toBe(true);
+  });
+
+  it("attributes blocked final-call delivery to drain before dispatching the tool", async () => {
+    const fixture = createFixture({ earlyWriteFailure: false });
+    const reachedSink = Promise.withResolvers<void>();
+    const releaseSink = Promise.withResolvers<void>();
+    const internal = fixture.runtime as unknown as AgentRuntimeInternal;
+    internal.eventSinks.add({
+      async onSessionEvent(event) {
+        const payload = event.payload as { kind?: string; toolCallId?: string };
+        if (
+          event.type === SessionEventType.ModelStreaming &&
+          payload.kind === "tool_call" &&
+          payload.toolCallId === CALL_ID
+        ) {
+          reachedSink.resolve();
+          await releaseSink.promise;
+        }
+      },
+    });
+    const turn = fixture.runtime.executeTurn("read files");
+    try {
+      await reachedSink.promise;
+      expect(fixture.handler).not.toHaveBeenCalled();
+      expect(
+        fixture.logs
+          .filter((log) => log.stage === "model.tool_call_drain")
+          .map((log) => log.status),
+      ).toEqual(["started"]);
+    } finally {
+      releaseSink.resolve();
+      await turn;
+    }
+    expect(fixture.handler).toHaveBeenCalledOnce();
+    expect(fixture.logs).toContainEqual(
+      expect.objectContaining({
+        event: "runtime.pipeline.stage.finished",
+        stage: "model.tool_call_drain",
+        outcome: "completed",
+      }),
+    );
+    expect(fixture.logs).toContainEqual(
+      expect.objectContaining({
+        event: "runtime.event.sink.summary",
+        count: expect.any(Number),
+        durationMs: expect.any(Number),
+      }),
+    );
+  });
+
+  it.each(["complete", "missing_end", "error"] as const)(
+    "closes tool input stages once after %s and preserves the physical request",
+    async (inputLifecycle) => {
+      const fixture = createFixture({
+        earlyWriteFailure: false,
+        physicalAttempts: true,
+        inputLifecycle,
+      });
+      if (inputLifecycle === "error")
+        await expect(fixture.runtime.executeTurn("read files")).rejects.toBeDefined();
+      else await fixture.runtime.executeTurn("read files");
+      const starts = fixture.logs.filter(
+        (log) => log.event === "runtime.pipeline.stage.started" && log.stage === "model.tool_input",
+      );
+      const finishes = fixture.logs.filter(
+        (log) =>
+          log.event === "runtime.pipeline.stage.finished" && log.stage === "model.tool_input",
+      );
+      expect(starts).toHaveLength(1);
+      expect(finishes).toHaveLength(1);
+      expect(finishes[0]).toMatchObject({
+        spanId: starts[0]!.spanId,
+        toolCallId: CALL_ID,
+        requestId: "physical-one",
+        outcome: inputLifecycle === "complete" ? "completed" : "error",
+        durationMs: expect.any(Number),
+      });
+      if (inputLifecycle !== "error") {
+        expect(fixture.logs).toContainEqual(
+          expect.objectContaining({
+            event: "runtime.pipeline.stage.finished",
+            stage: "model.tool_call_drain",
+            requestId: "physical-one",
+            toolCallId: CALL_ID,
+          }),
+        );
+        expect(fixture.logs).toContainEqual(
+          expect.objectContaining({
+            event: "tool.streaming.admission",
+            toolCallId: "post-stream",
+            reason: "not_read_only",
+          }),
+        );
+      }
+    },
+  );
+
   it("keeps physical producer attempts distinct within one logical call for streamed and poststream tools", async () => {
     const fixture = createFixture({ earlyWriteFailure: false, physicalAttempts: true });
     await fixture.runtime.executeTurn("read files");

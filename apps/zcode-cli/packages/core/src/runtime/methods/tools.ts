@@ -33,31 +33,78 @@ import type {
   ExecuteToolsResult,
 } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
+import { elapsedToolMs, logToolObservation } from "../../tool/executor/telemetry.js";
 import { createMcpToolDisplay } from "../../tool/executor/result-display.js";
+
+async function observeRuntimeToolStage<T>(
+  runtime: AgentRuntimeInternal,
+  traceContext: TraceContext,
+  stage:
+    | "schedule"
+    | "execute"
+    | "running_preparation"
+    | "batch_complete_publish"
+    | "scheduled_publish",
+  operation: () => Promise<T> | T,
+  toolCount: number,
+): Promise<T> {
+  const startedAt = performance.now();
+  const context = {
+    ...traceContextToLogContext(traceContext),
+    event: "runtime.tool.stage",
+    module: "core.runtime",
+    stage,
+    toolCount,
+    startedAt: new Date().toISOString(),
+  };
+  logToolObservation(runtime.logger, { ...context, status: "started" });
+  let status: "completed" | "failed" = "failed";
+  try {
+    const result = await operation();
+    status = "completed";
+    return result;
+  } finally {
+    logToolObservation(runtime.logger, {
+      ...context,
+      status,
+      endedAt: new Date().toISOString(),
+      durationMs: elapsedToolMs(startedAt),
+    });
+  }
+}
 
 export async function scheduleTools(
   this: AgentRuntimeInternal,
   toolCalls: ToolCall[],
 ): Promise<ToolSchedule> {
-  const dependencies: ToolDependency[] = toolCalls.map((tc) => {
-    const entry = this.registry.get(tc.name);
-    const metadata = entry?.metadata;
-    const sideEffectScope = entry?.permission?.sideEffectScope ?? metadata?.sideEffectScope;
-    return {
-      toolCallId: tc.id as ToolCallId,
-      toolName: tc.name,
-      dependsOn: [],
-      readOnly:
-        metadata?.readOnly === undefined
-          ? undefined
-          : metadata.readOnly && sideEffectScope === "none",
-      destructive: metadata?.destructive,
-      concurrentSafe: metadata?.concurrentSafe,
-      sideEffectScope,
-    };
-  });
+  const traceContext = getCurrentTraceContext() ?? this.rootTraceContext;
+  return observeRuntimeToolStage(
+    this,
+    traceContext,
+    "schedule",
+    () => {
+      const dependencies: ToolDependency[] = toolCalls.map((tc) => {
+        const entry = this.registry.get(tc.name);
+        const metadata = entry?.metadata;
+        const sideEffectScope = entry?.permission?.sideEffectScope ?? metadata?.sideEffectScope;
+        return {
+          toolCallId: tc.id as ToolCallId,
+          toolName: tc.name,
+          dependsOn: [],
+          readOnly:
+            metadata?.readOnly === undefined
+              ? undefined
+              : metadata.readOnly && sideEffectScope === "none",
+          destructive: metadata?.destructive,
+          concurrentSafe: metadata?.concurrentSafe,
+          sideEffectScope,
+        };
+      });
 
-  return this.toolScheduler.schedule(dependencies);
+      return this.toolScheduler.schedule(dependencies);
+    },
+    toolCalls.length,
+  );
 }
 
 export async function executeTools(
@@ -74,59 +121,80 @@ export async function executeTools(
     traceContext: options?.toolTraceContexts?.get(tc.id),
   }));
   const traceContext = options?.traceContext ?? getCurrentTraceContext() ?? this.rootTraceContext;
-  const events: SessionEvent[] = [];
-
-  this.logger?.debug("executeTools: executing schedule", {
-    toolCalls: executableCalls.length,
-    parallelGroups: schedule.parallelGroups.length,
-  });
-
-  const generator = this.executor.executeSchedule(executableCalls, schedule, {
-    pluginDiscoveryUi: options?.pluginDiscoveryUi,
-    automationTurn: options?.automationTurn,
-    automationId: options?.automationId,
-    offPeakTurn: options?.offPeakTurn,
-    signal: options?.signal,
+  return observeRuntimeToolStage(
+    this,
     traceContext,
-    subagentModelOverride: options?.subagentModelOverride,
-    model: options?.model,
-    toolSearch: options?.toolSearch,
-    responseId: options?.responseId,
-    scheduling: this.config.toolConcurrency?.scheduling,
-    maxConcurrency: this.config.toolConcurrency?.maxConcurrency,
-  });
-  let results: ToolExecutionResult[] = [];
+    "execute",
+    async () => {
+      const events: SessionEvent[] = [];
 
-  while (true) {
-    const next = await generator.next();
-    if (next.done) {
-      results = next.value;
-      break;
-    }
+      this.logger?.debug("executeTools: executing schedule", {
+        toolCalls: executableCalls.length,
+        parallelGroups: schedule.parallelGroups.length,
+      });
 
-    if (next.value.type === "batch_start") {
-      await options?.onBatchStart?.(next.value.toolCallIds);
-      continue;
-    }
-
-    if (next.value.type === "batch_complete") {
-      const batchResults = next.value.results;
-      const batchCompleteEvent = this.createEvent(
-        SessionEventType.ToolBatchComplete,
-        {
-          toolCallIds: batchResults.map((result) => result.toolCallId as ToolCallId),
-          successCount: batchResults.filter((result) => result.success).length,
-          errorCount: batchResults.filter((result) => !result.success).length,
-        },
+      const generator = this.executor.executeSchedule(executableCalls, schedule, {
+        pluginDiscoveryUi: options?.pluginDiscoveryUi,
+        automationTurn: options?.automationTurn,
+        automationId: options?.automationId,
+        offPeakTurn: options?.offPeakTurn,
+        signal: options?.signal,
         traceContext,
-      );
-      await this.appendEvent(batchCompleteEvent, traceContext);
-      events.push(batchCompleteEvent);
-    }
-  }
+        subagentModelOverride: options?.subagentModelOverride,
+        model: options?.model,
+        toolSearch: options?.toolSearch,
+        responseId: options?.responseId,
+        scheduling: this.config.toolConcurrency?.scheduling,
+        maxConcurrency: this.config.toolConcurrency?.maxConcurrency,
+      });
+      let results: ToolExecutionResult[] = [];
 
-  this.logger?.debug("executeTools: completed", { resultCount: results.length });
-  return { results, events };
+      while (true) {
+        const next = await generator.next();
+        if (next.done) {
+          results = next.value;
+          break;
+        }
+
+        if (next.value.type === "batch_start") {
+          const toolCallIds = next.value.toolCallIds;
+          await observeRuntimeToolStage(
+            this,
+            traceContext,
+            "running_preparation",
+            async () => options?.onBatchStart?.(toolCallIds),
+            toolCallIds.length,
+          );
+          continue;
+        }
+
+        if (next.value.type === "batch_complete") {
+          const batchResults = next.value.results;
+          const batchCompleteEvent = this.createEvent(
+            SessionEventType.ToolBatchComplete,
+            {
+              toolCallIds: batchResults.map((result) => result.toolCallId as ToolCallId),
+              successCount: batchResults.filter((result) => result.success).length,
+              errorCount: batchResults.filter((result) => !result.success).length,
+            },
+            traceContext,
+          );
+          await observeRuntimeToolStage(
+            this,
+            traceContext,
+            "batch_complete_publish",
+            () => this.appendEvent(batchCompleteEvent, traceContext),
+            batchResults.length,
+          );
+          events.push(batchCompleteEvent);
+        }
+      }
+
+      this.logger?.debug("executeTools: completed", { resultCount: results.length });
+      return { results, events };
+    },
+    toolCalls.length,
+  );
 }
 
 export async function emitToolScheduledEvents(
@@ -167,7 +235,13 @@ export async function emitToolScheduledEvents(
       },
       traceContext,
     );
-    await this.appendEvent(event, traceContext);
+    await observeRuntimeToolStage(
+      this,
+      traceContext,
+      "scheduled_publish",
+      () => this.appendEvent(event, traceContext),
+      1,
+    );
     events.push(event);
   }
 

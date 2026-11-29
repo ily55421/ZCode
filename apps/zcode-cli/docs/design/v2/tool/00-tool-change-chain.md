@@ -52,6 +52,10 @@ Agent 卡片的“执行失败”hover 仍只显示原文；只影响新产生�
 
 链路：既有 toolConcurrency 配置（scheduling 默认 batch）→ scheduler 原分组与显式安全区段 → executor 在 readyQueue 实验下有界补槽 → 仅真实派发 ID 的 batch_start → 既有权限 / timeout / 取消 / handler / 终态 → 原顺序结果与完整结算。只消除已证明安全区段中的容量屏障；写入、依赖层、审批、Hook、turn-control 与未知能力保持批次屏障。readyQueue 的 abort / stop 关闭后续派发并等待在途调用，未启动调用结算一次；默认 / 显式 batch 保留原派发及断流恢复落盘边界，取消后仍不运行 handler；desktop continuous 与 mobile replayable 继续同源持久事实。不改工具 schema、权限判定、默认并发度、owner/lease、模型可见结果或 V4/UI 协议。配置与回滚、受控基准及验收见 [第二阶段规格](efficiency-optimization-plan.md#81-第二阶段受限-ready-queue-实验2026-11-29)。
 
+## Adapter 与入口阶段诊断（2026-11-29）
+
+沿原 model attempt → adapter 真实 IO → SQLite 写入与协议本机 write callback / CommandInbox admission 记录受控 `io.*` 与 `tool.pipeline.command.admission` 摘要。单调耗时与真实墙钟边界分开记录，高频只保留固定计数与有界聚合；trace 沿既有上下文，缺失留空。不得改变工具 schema、结果、执行/搜索/重试/背压、锁序、owner/lease 或 desktop continuous / mobile replayable 投递语义。详细字段口径及本轮覆盖边界见 [Logging](../logging.md#adapter--入口首轮交付边界)。
+
 ## 首批统计质量与跨阶段关联（2026-11-29）
 
 链路：provider 实际 attempt → core step/logical call → 流中或流后工具 → 既有 executor 终态 → runtime 结算 → 下一轮准备。沿既有事件与日志携带真实关联 ID；不改工具 schema、权限、并发上限、调度分组、模型可见结果或 V4/UI 行为。回合错误汇总覆盖持久化终态、按 toolCallId 去重；结果不伪造首输出或覆盖审批；结算与准备耗时单独测量，不重定义旧 duration。构建身份通过既有构建/启动边界提供，缺失事实留空。规格与失败/取消/重放验收见 [Usage Observability](../usage-observability.md#first-batch-data-quality-and-correlation-2026-11-29)。
@@ -225,7 +229,7 @@ handler 抛出的 I/O 异常不包装。App 显示的仍是 `error.message`（�
   CLI 命令的 `Skill not found: <name>` 不变。子代理与主会话相同：名称不在它能看到的目录里（含 `skills` 白名单过滤）
   时同样报 `Unknown skill`，`Did you mean` 只从它能看到的目录里选，不提示它不能用的 skill。
 - TaskStop 找不到任务：`No task found with ID: <id>. This lookup failure does not mean the task has completed or stopped;
-  use the full task_id returned when the task started to stop it.`（1）。不列出运行中的任务。
+use the full task_id returned when the task started to stop it.`（1）。不列出运行中的任务。
 - Write（02-write.md）：目标是目录、不是普通文件时各有专用文字（17 / 18）。
 - Edit 遇到不能按 UTF-8 或 GB 编码读出的文件：专用文字（15，03-edit.md）。
 - Read 二进制扩展名与设备文件：只换文字，扩展名表不变（01-read.md）。
@@ -3041,11 +3045,18 @@ Activity 实时物化补充：live、严格回放与批量回放统一按 delta 
 
 审批物化成本约束（2026-11-19）：pendingInteractions 变化仅在 child 等待身份集合改变时触发 child 物化，与 Bash 受阻集合使用相同依赖口径。主代理审批申请／解除不访问完整 child outcome 索引；同一 child 多个审批只在第一次进入等待、最后一次解除时更新其摘要，两种 delivery profile 均回归。
 
+## 全链路监控落盘（2026-11-29）
+
+工具接收、调度排队/派发、lookup/校验、权限/Hook、handler/adapter IO、序列化与终态、存储/sink、批次结算及下一请求必须由同一 trace 的阶段记录关联。监控不参与调度和权限，不改变默认并发策略。成功、schema/lookup/Hook/权限提前拒绝、异常、超时、取消、未派发和后台调用均保留唯一生命周期终态；阶段未进入时缺省，不伪造0。
+
+生产 JSONL 是本地阶段诊断源，复用现有进程/step/logical/request/batch/toolCall/span ID与安全数值投影；事件 payload 和 SQLite usage 仍按原业务合同持久化。Logger 统一有界异步写入、正常关闭 flush，并可识别满队列/写失败，不能仅凭内存事件宣称已落盘。实际持久化完成、事件 Promise 返回、协议 write 和 UI 消费严格区分。参见 [全链路规格](efficiency-optimization-plan.md#82-全链路本地观测与落盘2026-11-29)。
+
 ## 工具阶段性能字段（首轮效率基线）
 
 `ToolCallResult.result.perf` 可选字段只放结构化统计，不包含命令正文、完整工具输出、凭据或 artifact 绝对路径。首轮新增 `preHookMs`、`handlerMs`、`serializationMs`、`artifactWriteMs`、`postHookMs`；继续使用现有 `totalMs` 与 `permissionWaitMs`。序列化字段只在序列化阶段执行后提供；`artifactWriteMs` 只在 artifact store 写入确实被尝试时提供。事件返回之后才可计算 `resultEventPublishMs`，该值放在同 trace 的工具完成结构化日志中，语义仅为 `emitToolCallResult` 的等待时间，不代表 storage commit 或消费者读取延迟。
 
 工具事件本身含 `traceId`/`toolCallId` 和结果字节/截断事实；并发组以现有 `batch_start` 的组索引和调用 ID 为准。下游需据此关联事件与 span，不从耗时差值推造缺失的队列、持久化或通知消费指标。详见 [效率优化方案](efficiency-optimization-plan.md)。
+
 ### 工具终态耗时与安全内层统计增补
 
 统一计时起点在 `resolveDeferredToolCall` 之前。成功 `ToolCallResult.result.perf.totalMs` 与可选 `ToolCallError.performance.totalMs` 均从该起点计到终态事件发布之前；成功载荷原有 `duration` 仍保持 ToolCallStarted 到 handler 返回的口径。JSONL 完成/失败/提前终止日志写 `terminalDurationMs`，计到相应终态事件发布后；事件发布耗时仍不宣称为存储提交或 UI 消费耗时。提前结束日志使用固定阶段名，不记录工具输入。

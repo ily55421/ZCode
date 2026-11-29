@@ -6,9 +6,9 @@ export async function recordToolUsageFromResult(
   runtime: AgentRuntimeInternal,
   result: ToolExecutionResult,
   traceContext: TraceContext,
-): Promise<void> {
+): Promise<"completed" | "error" | "skipped"> {
   const usageStore = usageStoreFor(runtime);
-  if (!usageStore) return;
+  if (!usageStore) return "skipped";
 
   const metadata = runtime.registry.get(result.toolName)?.metadata;
   const outputBytes = outputSizeBytes(result);
@@ -43,18 +43,24 @@ export async function recordToolUsageFromResult(
       errorType,
       errorMessage: result.error?.message,
     });
+    return "completed";
   } catch (error) {
     // 结果路径的 SQLite Usage 写入没有旁路保护，磁盘/锁异常会阻断后续
     // Tool Result 持久化与模型续跑；观测失败绝不能改变 Agent 业务语义。
-    runtime.logger?.warn("Usage tool fact write failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-      event: "usage.tool.write.failed",
-      module: "core.runtime",
-      status: "failed",
-      toolCallId: result.toolCallId,
-      traceId: traceContext.traceId,
-      turnId: traceContext.turnId,
-    });
+    try {
+      runtime.logger?.warn("Usage tool fact write failed", {
+        errorMessage: error instanceof Error ? error.message : String(error),
+        event: "usage.tool.write.failed",
+        module: "core.runtime",
+        status: "failed",
+        toolCallId: result.toolCallId,
+        traceId: traceContext.traceId,
+        turnId: traceContext.turnId,
+      });
+    } catch {
+      // 原因：错误诊断也不能阻断后续结果持久化。
+    }
+    return "error";
   }
 }
 

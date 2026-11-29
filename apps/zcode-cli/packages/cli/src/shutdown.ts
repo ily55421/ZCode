@@ -1,4 +1,7 @@
 import { takeCoverage } from "node:v8";
+import { flushLocalLogs } from "@zcode/adapters/logging";
+
+export { flushLocalLogs };
 
 const DEFAULT_SHUTDOWN_CLEANUP_TIMEOUT_MS = 2_000;
 export const DEFAULT_CLI_CLEANUP_TIMEOUT_MS = 6_000;
@@ -23,12 +26,45 @@ interface CliShutdownOptions {
   cleanupTimeoutMs?: number;
   exitProcess?: (code: number) => void;
   process?: CliShutdownProcess;
+  flushLogs?: () => Promise<void>;
 }
 
 interface CliExitWatchdogOptions {
   exitCode: number;
   exitProcess?: (code: number) => void;
   timeoutMs?: number;
+  onTimeout?: () => void;
+}
+
+/** 沿用退出 watchdog 的期限；日志 IO 卡住也不能绕过入口退出策略。 */
+export async function flushLocalLogsBeforeExit(
+  options: CliExitWatchdogOptions & { flushLogs?: () => Promise<void> },
+): Promise<void> {
+  let flushing = true;
+  scheduleCliExitWatchdog({
+    ...options,
+    onTimeout: () => {
+      if (flushing) reportLocalLogFlushTimeout();
+    },
+  });
+  try {
+    await (options.flushLogs ?? flushLocalLogs)();
+  } finally {
+    flushing = false;
+  }
+}
+
+export function reportLocalLogFlushTimeout(
+  stderr: Pick<NodeJS.WritableStream, "write"> = process.stderr,
+): void {
+  try {
+    stderr.write(
+      `${JSON.stringify({ event: "logging.writer.flush_timeout", processId: process.pid })}\n`,
+      () => {},
+    );
+  } catch {
+    // 超时诊断只能包含固定字段；stderr 失效不能阻止既有退出。
+  }
 }
 
 export function registerCliShutdownHandlers(options: CliShutdownOptions): () => void {
@@ -58,6 +94,11 @@ export function registerCliShutdownHandlers(options: CliShutdownOptions): () => 
     // process shutdown must explicitly close the app before Node exits.
     options.abort?.(signal);
     await runCliCleanupWithTimeout(options.cleanup, cleanupTimeoutMs);
+    await flushLocalLogsBeforeExit({
+      exitCode: exitCodeForSignal(signal),
+      exitProcess,
+      flushLogs: options.flushLogs,
+    });
     await flushE2ECoverage();
     unregister();
     exitProcess(exitCodeForSignal(signal));
@@ -134,6 +175,7 @@ export function scheduleCliExitWatchdog(options: CliExitWatchdogOptions): () => 
   const timer = setTimeout(() => {
     // 正常 run() 已完成后仍可能残留未知 pipe/socket handle。watchdog
     // 只在 event loop 到 deadline 仍未耗尽时执行，因此不会延迟自然退出路径。
+    options.onTimeout?.();
     void flushE2ECoverage().finally(() => exitProcess(options.exitCode));
   }, timeoutMs);
   timer.unref?.();

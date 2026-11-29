@@ -1,6 +1,7 @@
 // Command inbox：统一命令 admission 与查询入口。
 // 三类事实严格分离：in-flight / live input 永远 pinned；只有 settled 进入 512/session LRU。
 import { createHash } from "node:crypto";
+import type { Logger, TraceContext } from "@zcode/contracts";
 import type {
   CommandAck,
   CommandEnvelope,
@@ -25,6 +26,9 @@ export type GuardDecision =
 type PersistentLookup = (key: CommandKey) => Promise<CommandAck | null> | CommandAck | null;
 
 export interface CommandInboxHost {
+  logger?: Logger;
+  /** 读取已有执行上下文；未知关联保持缺省，不为诊断创建任务身份。 */
+  getTraceContext?(sessionId: string): TraceContext | undefined;
   /** 幂等查询完成后、持有 session admission 时准备冷会话，不另设接受队列。 */
   prepareDecision?(envelope: CommandEnvelope): Promise<void>;
 
@@ -172,6 +176,56 @@ export class CommandInbox {
   constructor(private readonly host: CommandInboxHost) {}
 
   async handle(raw: unknown): Promise<CommandInboxOutcome> {
+    const startedAt = new Date().toISOString();
+    const started = performance.now();
+    const observation: { envelope?: CommandEnvelope; queueWaitMs: number } = { queueWaitMs: 0 };
+    let outcome: CommandInboxOutcome | undefined;
+    try {
+      outcome = await this.handleCommand(raw, observation);
+      return outcome;
+    } finally {
+      // admission 在返回 execute 时已完成，不把 gateway 执行或 settle 的时间算进准入。
+      // logger/上下文读取均为可注入诊断端口，异常不得影响 ACK、锁释放与幂等事实。
+      try {
+        const envelope = observation.envelope;
+        const trace = envelope?.sessionId
+          ? this.host.getTraceContext?.(envelope.sessionId)
+          : undefined;
+        const ack = outcome?.ack;
+        this.host.logger?.info("Command admission", {
+          event: "tool.pipeline.command.admission",
+          module: "bootstrap.command_inbox",
+          stage: "admission",
+          traceId: trace?.traceId,
+          spanId: trace?.spanId,
+          parentSpanId: trace?.parentSpanId,
+          sessionId: envelope?.sessionId ?? undefined,
+          turnId: trace?.turnId,
+          queryId: trace?.queryId,
+          stepId: trace?.stepId,
+          logicalCallId: trace?.logicalCallId,
+          requestId: trace?.requestId,
+          batchId: trace?.batchId,
+          commandId: envelope?.commandId,
+          clientId: envelope?.clientId,
+          commandType: envelope?.type,
+          outcome: ack?.status ?? "failed",
+          status: !ack || ack.status === "failed" ? "failed" : "completed",
+          startedAt,
+          endedAt: new Date().toISOString(),
+          durationMs: Math.max(0, performance.now() - started),
+          queueWaitMs: observation.queueWaitMs,
+        });
+      } catch {
+        /* 诊断异常隔离 */
+      }
+    }
+  }
+
+  private async handleCommand(
+    raw: unknown,
+    observation: { envelope?: CommandEnvelope; queueWaitMs: number },
+  ): Promise<CommandInboxOutcome> {
     const parsed = parseCommandEnvelope(raw);
     if (!parsed.ok) {
       return this.ackOnly({
@@ -183,10 +237,13 @@ export class CommandInbox {
       });
     }
     const envelope = parsed.envelope;
+    observation.envelope = envelope;
     const identity = requestIdentity(envelope);
     const key = { sessionId: envelope.sessionId, commandId: envelope.commandId };
     const bucketKey = this.bucketKey(envelope.sessionId);
+    const keyQueuedAt = performance.now();
     const releaseKey = await this.keyGates.acquire(this.keyGateKey(key));
+    observation.queueWaitMs += Math.max(0, performance.now() - keyQueuedAt);
 
     try {
       const conflict = this.requestConflict(key, identity);
@@ -196,7 +253,9 @@ export class CommandInbox {
 
       // 固定锁序：key gate → per-session admission gate。session gate 持有到 settle，
       // 因而同 session 不同 commandId 以 CLI 实际执行 admission 的顺序串行。
+      const sessionQueuedAt = performance.now();
       const releaseSession = await this.sessionGates.acquire(bucketKey);
+      observation.queueWaitMs += Math.max(0, performance.now() - sessionQueuedAt);
       try {
         // 等待 session gate 期间，上一条命令可能增量写入了本 key 的持久化事实。
         const afterWaitConflict = this.requestConflict(key, identity);

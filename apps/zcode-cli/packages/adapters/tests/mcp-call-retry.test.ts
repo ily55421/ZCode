@@ -1,5 +1,9 @@
-import type { McpPort, McpServerConfig } from "@zcode/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import type { Logger, McpPort, McpServerConfig } from "@zcode/contracts";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createNodeLoggerFactory, flushLocalLogs } from "../src/logging/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMcpAdapter } from "../src/mcp/index.js";
 import { createMcpConnectionPool } from "../src/mcp/pool.js";
 import {
@@ -136,6 +140,109 @@ describe("HTTP connection classification", () => {
 });
 
 describe("tool call retry after reconnect", () => {
+  it("separates connection wait, RPC attempts and recovery without logging arguments", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-mcp-observation-"));
+    cleanups.push(async () => {
+      await flushLocalLogs();
+      await rm(logDir, { recursive: true, force: true });
+    });
+    const server = await startServer();
+    const diskLogger = createNodeLoggerFactory({ logDir }).createLogger("test.mcp");
+    const info = vi.fn<Logger["info"]>((message, context) => diskLogger.info(message, context));
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const adapter = createMcpAdapter({ env: {}, logger });
+    cleanups.push(() => adapter.close());
+    await adapter.connectServer("remote", httpConfig(server));
+    server.expireSessions();
+    const trace = {
+      traceId: "trace-mcp" as never,
+      spanId: "span-mcp",
+      attributes: { toolCallId: "tool-mcp", secret: "private-attribute" },
+    };
+    await expect(
+      adapter.callTool({ ...ping, trace, arguments: { text: "private-argument" } }),
+    ).resolves.toBeDefined();
+    const records = info.mock.calls
+      .map((call) => call[1])
+      .filter((record) => record?.event?.startsWith("io.mcp."));
+    expect(
+      records.filter((record) => record.event === "io.mcp.rpc" && record.status !== "started"),
+    ).toHaveLength(2);
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event: "io.mcp.connection_wait",
+          status: "completed",
+          traceId: trace.traceId,
+        }),
+        expect.objectContaining({
+          event: "io.mcp.recovery",
+          status: "completed",
+          traceId: trace.traceId,
+        }),
+      ]),
+    );
+    expect(server.stats.arrivals.ping).toBe(2);
+    expect(server.stats.executed.ping).toBe(1);
+    expect(JSON.stringify(records)).not.toContain("private-");
+    expect(JSON.stringify(records)).not.toContain(server.url);
+    await flushLocalLogs();
+    const lines = (
+      await Promise.all((await readdir(logDir)).map((name) => readFile(join(logDir, name), "utf8")))
+    ).join("");
+    const persisted = lines
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.event?.startsWith("io.mcp."));
+    expect(persisted).toHaveLength(records.length);
+    expect(
+      persisted.filter((record) => record.event === "io.mcp.rpc").map((record) => record.status),
+    ).toEqual(["failed", "completed"]);
+    for (const phase of persisted) {
+      expect(phase.traceId).toBe(trace.traceId);
+      expect(phase.toolCallId).toBe("tool-mcp");
+      expect(phase.durationMs).toBeGreaterThanOrEqual(0);
+      expect(Date.parse(phase.context.endedAt)).toBeGreaterThanOrEqual(
+        Date.parse(phase.context.startedAt),
+      );
+    }
+    expect(JSON.stringify(persisted)).not.toContain("private-");
+    expect(JSON.stringify(persisted)).not.toContain(server.url);
+  });
+
+  it("preserves RPC results and retry counts when every logger method throws", async () => {
+    const server = await startServer();
+    const fail = () => {
+      throw new Error("logger failed");
+    };
+    const logger = { info: fail, debug: fail, warn: fail, error: fail, child: fail };
+    const adapter = createMcpAdapter({ env: {}, logger });
+    cleanups.push(() => adapter.close());
+    await adapter.connectServer("remote", httpConfig(server));
+    server.expireSessions();
+    await expect(adapter.callTool(ping)).resolves.toMatchObject({ content: [{ text: "ok:ping" }] });
+    expect(server.stats.arrivals.ping).toBe(2);
+    expect(server.stats.executed.ping).toBe(1);
+  });
+
+  it("closes connection waiting on cancellation without starting an RPC", async () => {
+    const info = vi.fn();
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const adapter = createMcpAdapter({ env: {}, logger });
+    cleanups.push(() => adapter.close());
+    const controller = new AbortController();
+    controller.abort();
+    await expect(adapter.callTool(ping, { signal: controller.signal })).rejects.toBeDefined();
+    expect(info.mock.calls.map((call) => call[1])).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ event: "io.mcp.connection_wait", status: "cancelled" }),
+      ]),
+    );
+    expect(
+      info.mock.calls.map((call) => call[1]).filter((record) => record?.event === "io.mcp.rpc"),
+    ).toHaveLength(0);
+  });
   it("retries once after the HTTP session expires", async () => {
     const server = await startServer();
     const adapter = adapterFor();

@@ -4,6 +4,8 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as permissionFullAccessRepository from "./repositories/permission-full-access.js";
 import { DatabaseSync } from "node:sqlite";
+import { getCurrentTraceContext, type Logger, type TraceContext } from "@zcode/contracts";
+import { createNodeLoggerFactory } from "../../logging/index.js";
 import type {
   CollaborationMode,
   ClaimLegacySessionWorkspaceInput,
@@ -243,6 +245,7 @@ export class SqliteSessionStore
     UsageStorePort
 {
   private readonly db: DatabaseSync;
+  private readonly logger: Logger;
   private readonly dbPath: string;
   private readonly forkCommitFaultAt?: ForkCommitFaultStage;
   private dwfJournalStore?: JournalStorePort;
@@ -254,6 +257,7 @@ export class SqliteSessionStore
     readonly migrationResult: MigrationResult,
   ) {
     this.db = db;
+    this.logger = options.logger ?? createNodeLoggerFactory().createLogger("adapters.storage");
     this.dbPath = dbPath;
     this.forkCommitFaultAt = options.forkCommitFaultAt;
   }
@@ -367,6 +371,55 @@ export class SqliteSessionStore
       .prepare("delete from session_runtime_presence where owner_id=?")
       .run(this.runtimeOwnerId);
     this.db.close();
+  }
+
+  private async observeWrite<T>(
+    operation: "model_usage" | "turn_usage" | "tool_usage" | "message" | "part" | "message_bundle",
+    run: () => T | Promise<T>,
+    correlation: Partial<TraceContext> & { toolCallId?: string } = {},
+    counts: Record<string, number> = { recordCount: 1 },
+  ): Promise<T> {
+    const trace = getCurrentTraceContext();
+    const startedAt = new Date().toISOString();
+    const started = performance.now();
+    let status: "completed" | "failed" = "failed";
+    try {
+      // 同步 callback 在返回前已完成 commit/rollback；仅在事务外等待 repository 的 Promise，避免漏记拒绝。
+      const result = await run();
+      status = "completed";
+      return result;
+    } finally {
+      try {
+        this.logger.info("SQLite write stage", {
+          event: "io.sqlite.write",
+          module: "adapters.storage",
+          stage: "write",
+          operation,
+          traceId: correlation.traceId ?? trace?.traceId,
+          spanId: correlation.spanId ?? trace?.spanId,
+          parentSpanId: trace?.parentSpanId,
+          sessionId: correlation.sessionId ?? trace?.sessionId,
+          turnId: correlation.turnId ?? trace?.turnId,
+          queryId: trace?.queryId,
+          stepId: trace?.stepId,
+          logicalCallId: trace?.logicalCallId,
+          requestId: trace?.requestId,
+          batchId: trace?.batchId,
+          toolCallId:
+            correlation.toolCallId ??
+            (typeof trace?.attributes?.toolCallId === "string"
+              ? trace.attributes.toolCallId
+              : undefined),
+          startedAt,
+          endedAt: new Date().toISOString(),
+          durationMs: Math.max(0, performance.now() - started),
+          status,
+          ...counts,
+        });
+      } catch {
+        /* 日志异常不能改变提交、幂等合并或原始数据库异常 */
+      }
+    }
   }
 
   private throwBeforeWrite(): void {
@@ -574,6 +627,18 @@ export class SqliteSessionStore
   }
 
   async commitMessageBundle(bundle: MessageCommitBundle): Promise<void> {
+    return this.observeWrite(
+      "message_bundle",
+      () => this.commitMessageBundleObserved(bundle),
+      { sessionId: bundle.sessionID },
+      {
+        messageCount: bundle.messages.length,
+        partCount: bundle.messages.reduce((total, message) => total + message.parts.length, 0),
+      },
+    );
+  }
+
+  private commitMessageBundleObserved(bundle: MessageCommitBundle): void {
     this.throwBeforeWrite();
     const sessionID = String(bundle.sessionID);
     for (const message of bundle.messages) {
@@ -764,8 +829,14 @@ export class SqliteSessionStore
     input: MessageInfo,
     copyFrom?: Parameters<SessionStorePort["saveMessage"]>[1],
   ): Promise<void> {
-    this.throwBeforeWrite();
-    return messageRepository.saveMessage(this.db, input, copyFrom);
+    return this.observeWrite(
+      "message",
+      () => {
+        this.throwBeforeWrite();
+        return messageRepository.saveMessage(this.db, input, copyFrom);
+      },
+      { sessionId: input.sessionID },
+    );
   }
 
   async removeMessage(input: { sessionID: SessionId; messageID: MessageId }): Promise<void> {
@@ -777,8 +848,14 @@ export class SqliteSessionStore
     input: MessagePart,
     copyFrom?: Parameters<SessionStorePort["savePart"]>[1],
   ): Promise<void> {
-    this.throwBeforeWrite();
-    return messageRepository.savePart(this.db, input, copyFrom);
+    return this.observeWrite(
+      "part",
+      () => {
+        this.throwBeforeWrite();
+        return messageRepository.savePart(this.db, input, copyFrom);
+      },
+      { sessionId: input.sessionID },
+    );
   }
 
   async removePart(input: {
@@ -990,15 +1067,33 @@ export class SqliteSessionStore
   }
 
   async recordModelUsage(input: ModelUsageRecord): Promise<void> {
-    return usageRepository.recordModelUsage(this.db, input);
+    return this.observeWrite(
+      "model_usage",
+      () => usageRepository.recordModelUsage(this.db, input),
+      {
+        traceId: input.traceID,
+        spanId: input.spanID,
+        sessionId: input.sessionID,
+        turnId: input.turnID,
+      },
+    );
   }
 
   async upsertTurnUsage(input: TurnUsageRecord): Promise<void> {
-    return usageRepository.upsertTurnUsage(this.db, input);
+    return this.observeWrite("turn_usage", () => usageRepository.upsertTurnUsage(this.db, input), {
+      traceId: input.traceID,
+      sessionId: input.sessionID,
+      turnId: input.turnID,
+    });
   }
 
   async upsertToolUsage(input: ToolUsageRecord): Promise<void> {
-    return usageRepository.upsertToolUsage(this.db, input);
+    return this.observeWrite("tool_usage", () => usageRepository.upsertToolUsage(this.db, input), {
+      traceId: input.traceID,
+      sessionId: input.sessionID,
+      turnId: input.turnID,
+      toolCallId: input.toolCallID,
+    });
   }
 
   async queryAppUsage(input: AppUsageQueryInput): Promise<AppUsageQueryResult> {

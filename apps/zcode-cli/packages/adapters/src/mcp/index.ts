@@ -18,6 +18,7 @@ import {
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type {
   Logger,
+  TraceContext,
   McpCallToolOptions,
   McpCallToolRequest,
   McpConnectionSnapshot,
@@ -45,6 +46,7 @@ import type {
   OfficialMcpTrustedOriginRegistry,
 } from "@zcode/contracts";
 import {
+  getCurrentTraceContext,
   mcpConfigKey,
   McpResourceSubscribeUnsupportedError,
   ZCODE_MCP_SERVER_REQUEST_ID_META_KEY,
@@ -63,6 +65,7 @@ import {
   createSharedZCodeCredentialStore,
   type SharedZCodeCredentialStore,
 } from "../auth/shared-credentials.js";
+import { createNodeLoggerFactory } from "../logging/index.js";
 import { normalizeMcpToolDescriptor } from "./descriptor.js";
 import {
   buildMcpStdioEnv,
@@ -306,6 +309,48 @@ function isSupportedElicitationMode(mode: unknown): boolean {
   return mode === undefined || (typeof mode === "string" && SUPPORTED_ELICITATION_MODES.has(mode));
 }
 
+// logger 是旁路：旧诊断与新增阶段日志都不能把成功 RPC 变成失败或触发额外重试。
+function isolateMcpLogger(logger: Logger): Logger {
+  const safe: Logger = {
+    debug: (...args) => {
+      try {
+        logger.debug(...args);
+      } catch {
+        /* 保留 IO 结果 */
+      }
+    },
+    info: (...args) => {
+      try {
+        logger.info(...args);
+      } catch {
+        /* 保留 IO 结果 */
+      }
+    },
+    warn: (...args) => {
+      try {
+        logger.warn(...args);
+      } catch {
+        /* 保留 IO 结果 */
+      }
+    },
+    error: (...args) => {
+      try {
+        logger.error(...args);
+      } catch {
+        /* 保留原始错误 */
+      }
+    },
+    child: (context) => {
+      try {
+        return isolateMcpLogger(logger.child(context));
+      } catch {
+        return safe;
+      }
+    },
+  };
+  return safe;
+}
+
 class NodeMcpAdapter implements McpPort {
   private readonly adapterInstanceId = randomUUID();
   private readonly clientName: string;
@@ -396,7 +441,9 @@ class NodeMcpAdapter implements McpPort {
     this.clientVersion = options.clientVersion ?? "0.0.0";
     this.connectionContext = options.connectionContext;
     this.env = options.env;
-    this.logger = options.logger?.child({
+    this.logger = isolateMcpLogger(
+      options.logger ?? createNodeLoggerFactory().createLogger("adapters.mcp"),
+    ).child({
       ...this.connectionContext,
       module: "adapters.mcp",
     });
@@ -1117,6 +1164,67 @@ class NodeMcpAdapter implements McpPort {
     });
   }
 
+  private async observeIo<T>(
+    stage: "connection_wait" | "rpc" | "recovery",
+    trace: TraceContext | undefined,
+    signal: AbortSignal | undefined,
+    run: () => Promise<T>,
+    counts: Record<string, number> = {},
+  ): Promise<T> {
+    trace ??= getCurrentTraceContext();
+    const startedAt = new Date().toISOString();
+    const started = performance.now();
+    let status: "completed" | "failed" | "cancelled" = "failed";
+    try {
+      const result = await run();
+      status = stage === "recovery" && result === undefined ? "failed" : "completed";
+      if (stage === "rpc") {
+        const rpcResult = result as McpToolCallResult;
+        counts.contentBlocks = rpcResult.content.length;
+        counts.contentTextBytes = rpcResult.content.reduce((total, block) => {
+          return Math.min(
+            Number.MAX_SAFE_INTEGER,
+            total +
+              (block.type === "text" && typeof block.text === "string"
+                ? Buffer.byteLength(block.text)
+                : 0),
+          );
+        }, 0);
+        if (rpcResult.isError) status = "failed";
+      }
+      return result;
+    } finally {
+      try {
+        this.logger?.info("MCP IO stage", {
+          event: `io.mcp.${stage}`,
+          module: "adapters.mcp",
+          stage,
+          traceId: trace?.traceId,
+          spanId: trace?.spanId,
+          parentSpanId: trace?.parentSpanId,
+          sessionId: trace?.sessionId,
+          turnId: trace?.turnId,
+          queryId: trace?.queryId,
+          stepId: trace?.stepId,
+          logicalCallId: trace?.logicalCallId,
+          requestId: trace?.requestId,
+          batchId: trace?.batchId,
+          toolCallId:
+            typeof trace?.attributes?.toolCallId === "string"
+              ? trace.attributes.toolCallId
+              : undefined,
+          startedAt,
+          endedAt: new Date().toISOString(),
+          durationMs: Math.max(0, performance.now() - started),
+          status: status === "failed" && signal?.aborted ? "cancelled" : status,
+          ...counts,
+        });
+      } catch {
+        /* 诊断失败不能覆盖 RPC、取消或重连结果 */
+      }
+    }
+  }
+
   async callTool(
     request: McpCallToolRequest,
     options: McpCallToolOptions = {},
@@ -1149,11 +1257,8 @@ class NodeMcpAdapter implements McpPort {
     }
 
     // 模型调用晚绑定当前 client：同配置重连后的新连接直接可用，不固定连接身份。
-    const record = await this.resolveConnectedRecord(
-      request.serverName,
-      deadline,
-      timeoutMessage,
-      options.signal,
+    const record = await this.observeIo("connection_wait", request.trace, options.signal, () =>
+      this.resolveConnectedRecord(request.serverName, deadline, timeoutMessage, options.signal),
     );
     // 只有调用开始时已分配 session 的 404 才表示会话过期；无状态 server 的 404 是普通错误。
     const hadSessionId =
@@ -1174,15 +1279,17 @@ class NodeMcpAdapter implements McpPort {
           : undefined;
       if (!trigger && !isRetryableCallError(error, { type: record.config.type, hadSessionId }))
         throw error;
-      const revived = await this.reconnectForRetry({
-        name: request.serverName,
-        record,
-        toolName: request.toolName,
-        deadline,
-        timeoutMessage,
-        options,
-        ...(trigger ? { trigger } : {}),
-      });
+      const revived = await this.observeIo("recovery", request.trace, options.signal, () =>
+        this.reconnectForRetry({
+          name: request.serverName,
+          record,
+          toolName: request.toolName,
+          deadline,
+          timeoutMessage,
+          options,
+          ...(trigger ? { trigger } : {}),
+        }),
+      );
       if (!revived) throw error;
       return await this.callToolOnClient(
         revived.client,
@@ -1278,11 +1385,8 @@ class NodeMcpAdapter implements McpPort {
       DEFAULT_MCP_TIMEOUT_MS;
     const deadline = createMcpDeadline(timeoutMs);
     const timeoutMessage = `MCP resource ${request.serverName} ${request.uri} timed out after ${timeoutMs}ms`;
-    const record = await this.resolveConnectedRecord(
-      request.serverName,
-      deadline,
-      timeoutMessage,
-      options.signal,
+    const record = await this.observeIo("connection_wait", request.trace, options.signal, () =>
+      this.resolveConnectedRecord(request.serverName, deadline, timeoutMessage, options.signal),
     );
     const result = await record.client.readResource(
       { uri: request.uri },
@@ -1525,7 +1629,9 @@ class NodeMcpAdapter implements McpPort {
       ...(request.trace?.traceId ? { traceId: String(request.trace.traceId) } : {}),
     });
     try {
-      return await this.callToolOnClientInner(client, request, timeoutMs, signal, onProgress);
+      return await this.observeIo("rpc", request.trace, signal, () =>
+        this.callToolOnClientInner(client, request, timeoutMs, signal, onProgress),
+      );
     } finally {
       this.activeCallTraces.delete(request.serverName);
     }

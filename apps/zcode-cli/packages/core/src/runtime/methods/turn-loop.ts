@@ -65,6 +65,7 @@ import {
 import { recordSessionFeatureFromToolSearchExposure } from "../session-features/contract.js";
 import { recordPromptSnapshot } from "../helpers/prompt-snapshot.js";
 import { runRequestCompactionGuard } from "../context-composition/native-compaction-gate.js";
+import { observeRuntimeStage, type RuntimePipelineStage } from "./usage-observability.js";
 
 export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
@@ -72,6 +73,17 @@ export async function runRegularTurnLoop(
 ): Promise<void> {
   while (true) {
     const preparationStartedAt = performance.now();
+    const observe = <T>(stage: RuntimePipelineStage, action: () => T | Promise<T>) =>
+      observeRuntimeStage(
+        this,
+        state.turnTraceContext,
+        stage,
+        action,
+        {
+          modelStepIndex: state.modelStepCount,
+        },
+        state.turnAbortSignal,
+      );
     const previousBatchId = state.lastSettledToolBatchId;
     state.lastSettledToolBatchId = undefined;
     // 修复原因：准备包含 MCP、压缩、公告、持久化与请求组装；只有实际 Model 调用前才能关闭，不能计入 provider 时间。
@@ -124,9 +136,11 @@ export async function runRegularTurnLoop(
         !isAutomationMutationRestrictedTurn(state) &&
         !isOffPeakCreateRestrictedTurn(state);
       if (mcpToolListRefreshed) {
-        const view = await this.initializeMcp(state.turnTraceContext, {
-          background: mcpBackground,
-        });
+        const view = await observe("preparation.mcp", () =>
+          this.initializeMcp(state.turnTraceContext, {
+            background: mcpBackground,
+          }),
+        );
         if (state.pluginReferenceInput !== undefined) {
           const input = state.pluginReferenceInput;
           state.pluginReferenceInput = undefined;
@@ -164,7 +178,9 @@ export async function runRegularTurnLoop(
             collectionReason === "text_guide"
               ? drainedSteerForNextRequest?.userSteered === true
               : latestMessage !== undefined && isRealUserPrompt(latestMessage);
-          await collectInputAttachments(this, state, tools, collectionReason, fromUser);
+          await observe("preparation.attachments", () =>
+            collectInputAttachments(this, state, tools, collectionReason, fromUser),
+          );
         }
       }
 
@@ -180,20 +196,19 @@ export async function runRegularTurnLoop(
 
       const compactPhase =
         state.modelStepCount === 0 ? CompactPhase.PreRequest : CompactPhase.MidTurn;
-      await this.microcompactIfNeeded(state.turnTraceContext, state.events, state.turnAbortSignal, {
-        model: state.model,
-        modelStepIndex: state.modelStepCount,
-        phase: compactPhase,
-        turnRequestState: state.turnRequestState,
-      });
+      await observe("preparation.microcompact", () =>
+        this.microcompactIfNeeded(state.turnTraceContext, state.events, state.turnAbortSignal, {
+          model: state.model,
+          modelStepIndex: state.modelStepCount,
+          phase: compactPhase,
+          turnRequestState: state.turnRequestState,
+        }),
+      );
       throwIfTurnAborted(state.turnAbortSignal);
 
       const rapidRefill = evaluateRapidRefill(state.compactTracking);
-      const autoCompactOutcome = await this.autoCompactIfNeeded(
-        state.turnTraceContext,
-        state.events,
-        state.turnAbortSignal,
-        {
+      const autoCompactOutcome = await observe("preparation.autocompact", () =>
+        this.autoCompactIfNeeded(state.turnTraceContext, state.events, state.turnAbortSignal, {
           getAgentListingTools: () => tools,
           compactReason: CompactReason.ContextLimit,
           modelStepIndex: state.modelStepCount,
@@ -202,7 +217,7 @@ export async function runRegularTurnLoop(
           model: state.model,
           turnRequestState: state.turnRequestState,
           getContinuationTools: () => getTurnTools(this, state),
-        },
+        }),
       );
       if (autoCompactOutcome === "rapid_refill_blocked") {
         throw createCompactRapidRefillError({
@@ -218,18 +233,24 @@ export async function runRegularTurnLoop(
       }
       // Host 注册的请求次数 guard 与 token compact 共用同一主请求准入点；前一个请求或
       // tool continuation 已达到阈值时，在下一个主请求前用独立 compact model 落 boundary。
-      if (await runRequestCompactionGuard.call(this, state, compactPhase, rapidRefill)) {
+      if (
+        await observe("preparation.compaction_guard", () =>
+          runRequestCompactionGuard.call(this, state, compactPhase, rapidRefill),
+        )
+      ) {
         recordCompactHistoryRound(state);
       }
       throwIfTurnAborted(state.turnAbortSignal);
 
       // 请求前公告在 compaction 之后运行，
       // 不受输入附件跳过规则影响；按类型对历史去重，通常为空。
-      await appendRequestAnnouncements(
-        this,
-        state.turnRequestState,
-        state.turnTraceContext,
-        state.turnAbortSignal,
+      await observe("preparation.announcements", () =>
+        appendRequestAnnouncements(
+          this,
+          state.turnRequestState,
+          state.turnTraceContext,
+          state.turnAbortSignal,
+        ),
       );
       const requestEntries = [...state.turnRequestState.entries];
       const prepared = prepareRuntimeProviderRequest(this, {
@@ -240,12 +261,14 @@ export async function runRegularTurnLoop(
         applyCacheControl: true,
       });
       // 主会话没有可用的 prompt 快照时，按本次请求的前缀记录 system。
-      await recordPromptSnapshot(this, {
-        model: state.model,
-        modelSelectionScope: state.modelSelectionScope,
-        entries: requestEntries,
-        traceContext: state.turnTraceContext,
-      });
+      await observe("preparation.prompt_snapshot", () =>
+        recordPromptSnapshot(this, {
+          model: state.model,
+          modelSelectionScope: state.modelSelectionScope,
+          entries: requestEntries,
+          traceContext: state.turnTraceContext,
+        }),
+      );
       Object.assign(
         prepared.toolSearch,
         createLiveToolSearchContext(this, state, prepared.toolSearch),

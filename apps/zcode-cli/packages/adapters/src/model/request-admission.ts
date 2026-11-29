@@ -2,7 +2,59 @@ import type {
   ModelRequestAdmission,
   ModelRequestAdmissionTicket,
   ModelRequestTarget,
+  Logger,
+  TraceContext,
 } from "@zcode/contracts";
+import type { ModelStatusContext } from "./runner-status.js";
+
+/** 诊断仅投影关联 ID，不能展开可能带正文/凭据的 attributes 或 status context。 */
+export function startModelStage(
+  logger: Logger | undefined,
+  context: ModelStatusContext,
+  stage: "admission" | "setup" | "stream_assembly",
+  attempt: number,
+  trace?: TraceContext,
+): (status: "completed" | "failed" | "cancelled", counts?: Record<string, number>) => void {
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  const fields = {
+    event: `io.model.${stage}`,
+    module: "adapters.model",
+    stage,
+    attempt,
+    traceId: context.traceId,
+    spanId: context.spanId,
+    parentSpanId: context.parentSpanId,
+    sessionId: context.sessionId,
+    turnId: context.turnId,
+    queryId: context.queryId,
+    toolCallId: context.toolCallId,
+    requestId: context.requestId,
+    stepId: trace?.stepId,
+    logicalCallId: trace?.logicalCallId,
+    batchId: trace?.batchId,
+    startedAt,
+  };
+  let ended = false;
+  const log = (status: "started" | "completed" | "failed" | "cancelled", counts = {}) => {
+    // logger 是可注入端口；诊断异常不能变成 provider 重试或准入失败。
+    try {
+      logger?.info("Model IO stage", { ...fields, ...counts, status });
+    } catch {
+      /* 诊断隔离 */
+    }
+  };
+  log("started");
+  return (status, counts) => {
+    if (ended) return;
+    ended = true;
+    log(status, {
+      ...counts,
+      endedAt: new Date().toISOString(),
+      durationMs: Math.max(0, performance.now() - started),
+    });
+  };
+}
 
 /**
  * 一次尝试的准入。
@@ -47,26 +99,58 @@ export async function admitAttempt(input: {
   signal?: AbortSignal;
   onQueued?: () => Promise<void>;
   onAdmitted?: (queuedMs: number) => Promise<void>;
-}): Promise<AttemptAdmission> {
-  if (input.admission === undefined) return NO_ADMISSION;
-  const hasFastPath = typeof input.admission.tryAcquire === "function";
-  let ticket = hasFastPath ? input.admission.tryAcquire!({ model: input.model }) : undefined;
-  if (ticket === undefined) {
-    const queuedAt = Date.now();
-    if (hasFastPath) await input.onQueued?.();
-    ticket = await input.admission.acquire({
-      model: input.model,
-      ...(input.signal === undefined ? {} : { signal: input.signal }),
-    });
-    if (hasFastPath) await input.onAdmitted?.(Date.now() - queuedAt);
-  }
-  let released = false;
-  return {
-    ticket,
-    release() {
-      if (released) return;
-      released = true;
-      ticket.release();
-    },
+  observation?: {
+    logger?: Logger;
+    context: ModelStatusContext;
+    attempt: number;
+    trace?: TraceContext;
   };
+}): Promise<AttemptAdmission> {
+  const observation = input.observation;
+  const finish =
+    observation &&
+    startModelStage(
+      observation.logger,
+      observation.context,
+      "admission",
+      observation.attempt,
+      observation.trace,
+    );
+  let queueWaitMs = 0;
+  try {
+    if (input.admission === undefined) {
+      finish?.("completed", { queueWaitMs });
+      return NO_ADMISSION;
+    }
+    const hasFastPath = typeof input.admission.tryAcquire === "function";
+    let ticket = hasFastPath ? input.admission.tryAcquire!({ model: input.model }) : undefined;
+    if (ticket === undefined) {
+      const queuedAt = Date.now();
+      if (hasFastPath) await input.onQueued?.();
+      const queueStarted = performance.now();
+      try {
+        ticket = await input.admission.acquire({
+          model: input.model,
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        });
+      } finally {
+        // 只观测 admission port 的真实等待，不把状态 sink 的 await 计入排队耗时。
+        queueWaitMs = Math.max(0, performance.now() - queueStarted);
+      }
+      if (hasFastPath) await input.onAdmitted?.(Date.now() - queuedAt);
+    }
+    let released = false;
+    finish?.("completed", { queueWaitMs });
+    return {
+      ticket,
+      release() {
+        if (released) return;
+        released = true;
+        ticket.release();
+      },
+    };
+  } catch (error) {
+    finish?.(input.signal?.aborted ? "cancelled" : "failed", { queueWaitMs });
+    throw error;
+  }
 }

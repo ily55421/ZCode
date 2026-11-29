@@ -237,6 +237,7 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
     stderr: OutputCollector,
     encoding: string | null,
     options: ExecutionRunOptions,
+    onOutputObserved?: () => void,
   ): void {
     for (const [name, collector] of [
       ["stdout", stdout],
@@ -246,6 +247,7 @@ export class NodeExecutionAdapterProcess extends NodeExecutionAdapterResults {
       const decoder = createExecutionOutputStreamDecoder(encoding);
       stream?.on("data", (chunk: Buffer | string) => {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (buffer.byteLength > 0) onOutputObserved?.();
         collector.append(buffer, stream);
         this.emit(options, {
           type: name,

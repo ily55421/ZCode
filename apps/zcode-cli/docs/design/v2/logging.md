@@ -2,6 +2,65 @@
 
 ZCode 的日志不是调试输出的集合，而是 agent runtime 的可观测契约。所有 session、turn、message、model request、tool call、permission、storage 操作和外部 I/O 都必须归属到同一个顶层 `traceId` 下，并通过 `spanId` / `parentSpanId` 还原调用链。
 
+## 本地全链路监控（2026-11-29）
+
+本轮实现目标：生产 Info 默认记录 CLI 输入准入、模型物理 attempt、流式工具接收/drain、调度、权限/Hook、handler/adapter IO、事件存储与 sink、结果结算及下一请求的完整阶段摘要。复用现有 trace/span/session/turn/step/logicalCall/request/batch/toolCall ID；未知关联缺省，不按时间猜测。阶段记录墙钟起止及单调耗时，成功、失败、取消和提前拒绝均闭合；父子阶段与并行调用不得相加解释总耗时。协议 write 完成只证明本机写出，不证明 UI 渲染。
+
+Runtime/Executor 是执行事实唯一所有者，adapter 记录实际 IO，JSONL 是本地完整阶段诊断源；SQLite usage 保留既有汇总事实，不新增 span 表或业务状态。诊断只保留固定阶段、状态、原因、计数、字节和耗时，不保存命令、输入输出正文、凭据、路径或内部地址。
+
+所有文件日志复用同一有界保序异步写入设施与 redactor。普通可写磁盘、未过载和正常关闭时，flush 必须完成所有已接受记录并同步文件；头尾生命周期不采样，高频 progress/chunk 聚合计数、字节和水位。队列满或写入失败以缺口计数及安全 stderr 诊断可见，不静默吞错、不无限重试、不递归写失败 logger。异常强杀不承诺缓冲无损，进程身份、日志序号和未闭合阶段用于识别中断。文件命名和七日保留不变；protocol/headless/TUI 正常退出均刷新，子会话不关闭共享 writer。
+
+追加中途失败时不重试失败 batch；writer 在同一文件下次追加前补换行隔离可能残缺的尾部，失败批次仍计为损失，残缺行不能作为有效记录。协议退出先等待 stdout 的本机 callback（其可能产出最后一份 write summary），再 flush 文件与 fsync，最后 drain stderr。协议沿用首次 shutdown deadline，headless/TUI 在等待日志前启用既有退出 watchdog；日志 IO 挂起不能无限延后退出，超时仅输出固定字段的 `logging.writer.flush_timeout` stderr 诊断，不改变退出码或重置期限。
+
+```mermaid
+sequenceDiagram
+    participant O as CLI 退出 owner
+    participant P as stdout / transport callback
+    participant W as 共享 JSONL writer
+    O->>O: 启用既有 deadline / watchdog
+    O->>P: 等待本机 write callback（protocol）
+    P->>W: 入队最终 write summary
+    O->>W: flush：write → fsync → close
+    W-->>O: 已接受记录完成或失败计数
+    O->>O: drain stderr → 按原退出码退出
+```
+
+验收使用真实临时 JSONL 和 SQLite：完成后 flush、解析文件并重开数据库，通过 ID 重建成功/错误/拒绝/取消/后台链路；另测慢写入、满队列、写入失败恢复、跨日保留、正常子进程退出和敏感内容过滤。不能用内存 logger 的断言代替落盘验证。
+
+### Adapter / 入口首轮交付边界
+
+本轮仅在既有源文件实现 `io.model.*`（物理 attempt admission/setup/stream assembly）、
+`io.exec.*`（prepare/encoding/spawn/first_output/exit）、`io.fs.*`（实际扫描/读取与返回计数）、
+`io.mcp.*`（connection_wait/rpc/recovery）、`io.sqlite.write`、`io.protocol.write.summary`
+及 `tool.pipeline.command.admission`。事件名和阶段为受控常量；只投影既有上下文的 ID，
+不展开 trace attributes、请求、命令、路径、参数、错误正文或协议 payload。
+
+各 IO owner 保留原控制流、锁序、重试、超时与背压策略；诊断只记录真实边界：
+墙钟起止现场采集，耗时取单调时钟；取消、抛错、拒绝与消费者提前结束均收口。
+流式组装只累加次数、字符和组装 CPU/await 时间，不把 yield 后消费者等待解释为组装耗时。
+文件搜索区分实际扫描数与返回数，ripgrep 未提供扫描量时不伪造为匹配数。
+协议使用固定计数器按有界窗口聚合 encoding/write callback/背压与观测丢弃，
+callback 只代表本机 writable 完成，不代表远端接收；不增加 drain 等待或改变 outbox commit。
+SQLite 本轮覆盖既有 usage 写入与消息事务，不改变 schema 或 usage 合并幂等语义。
+验收沿现有 CLI 测试补充临时 JSONL / SQLite 重开、失败/取消、敏感正文排除和聚合数量断言。
+共享 writer 异步化、CLI 退出 flush 及 core executor/runtime 阶段监控在本轮一并交付。Runtime 释放前输出未达阈值的事件/sink 聚合，再由入口统一刷新共享 writer；并发 sink 在实际 await 完成后合并统计，不能让另一事件的 flush 摘除尚未完成的统计。
+
+### 本地排查入口
+
+默认文件为 `~/.zcode/cli/log/zcode-YYYY-MM-DD.jsonl`，仍支持既有 `ZCODE_LOG_DIR` 覆盖。先按 `traceId` / `sessionId` 过滤，再按 `loggingProcessId` 和 `logSequence` 看进程内写入顺序；跨进程比较墙钟，耗时使用阶段的 `durationMs`。未投影到行顶层的字段位于 `context`。
+
+| 事件                                                                    | 用途与关键字段                                                                                                                                |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.pipeline.stage.started/finished`                               | 模型准备、输入参数、drain、结算、续跑尾段；`context.stage`、`context.outcome`、起止时间、span；`skipped` 表示未配置或未执行，不能视作写入成功 |
+| `tool.streaming.admission`                                              | 是否在模型流中提前执行及固定原因                                                                                                              |
+| `tool.schedule.*` / `tool.execution.stage` / `tool.execution.terminal`  | 实际调度、排队、权限/Hook/handler 等阶段和唯一终态；使用 `batchId` / `toolCallId` 配对                                                        |
+| `runtime.event.pipeline` / `.summary` / `.failed`                       | event store、durable helper、usage helper、sink 的实际 await 耗时；`context.pipelineCompletedAt` 只表示整条调用链返回                         |
+| `runtime.event.sink.summary`                                            | 每个 sink 的次数、失败数、总/最大耗时和事件序号范围；聚合保留产生时的 requestId                                                               |
+| `io.model.*` / `io.exec.*` / `io.fs.*` / `io.mcp.*` / `io.sqlite.write` | adapter 的实际 IO 边界；SQLite 成功写入与 runtime 隔离失败分别查看                                                                            |
+| `tool.pipeline.command.admission` / `io.protocol.write.summary`         | 命令 admission 等待、协议编码和本机 write/callback/背压统计                                                                                   |
+
+每行 `logWriter` 包含损失/失败累计计数。出现 `droppedEntries`、`failedEntries`、`serializationFailures` 或不连续的进程序号时，不把记录集合解释为完整；同时查看 stderr 的 `logging.writer.*` 诊断。写失败的批次不自动重试，以免部分写入后产生重复记录；后续写恢复有明确计数。正常 flush 使用文件同步屏障，强杀或断电仍可能留下未闭合阶段。
+
 ## 目标
 
 - 每次顶层任务创建一个稳定 `traceId`，默认覆盖整个 session 的任务链。

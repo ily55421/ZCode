@@ -31,6 +31,7 @@ import {
 } from "./turn-loop-state.js";
 import type { ToolCallInput } from "../../agent/message-history.js";
 import { settleToolResults, type ToolResultPart } from "./tool-result-settlement.js";
+import { beginRuntimeStage, observeRuntimeStage } from "./usage-observability.js";
 import { withUserStoppedToolResultContent } from "./interrupt-marker.js";
 
 export async function executeToolCallsForModelStep(
@@ -263,64 +264,111 @@ export async function executeToolCallsForModelStep(
     // 标记会用成模型请求阶段的文字。
     if (state.turnAbortSignal.aborted) state.interruptedDuringToolBatch = true;
   }
-  // 工具执行中停止：结算后直接结束本轮。
-  // 修复原因：继续往下会把挂起的 guide drain 进已停止的轮次；结束后 guide 由取消路径退回队列。
-  if (state.turnAbortSignal.aborted) {
-    await persistToolModelStepFinish(this, state, options);
-    throwIfTurnAborted(state.turnAbortSignal);
-  }
+  const finishTail = beginRuntimeStage(this, options.modelTraceContext, "continuation.tail");
+  try {
+    // 工具执行中停止：结算后直接结束本轮。
+    // 修复原因：继续往下会把挂起的 guide drain 进已停止的轮次；结束后 guide 由取消路径退回队列。
+    if (state.turnAbortSignal.aborted) {
+      await observeRuntimeStage(
+        this,
+        options.modelTraceContext,
+        "continuation.step_finish",
+        () => persistToolModelStepFinish(this, state, options),
+        {},
+        state.turnAbortSignal,
+      );
+      throwIfTurnAborted(state.turnAbortSignal);
+    }
 
-  const stopTurnResult = results.find((result) => result.turnControl?.stopTurnAfterResult === true);
-  if (stopTurnResult) {
-    await persistToolModelStepFinish(this, state, options);
-    if (stopTurnResult.turnControl?.reason === "automation_create_limit") {
-      // 上限错误只能由用户手动释放名额。把普通 error 继续交给模型，
-      // 导致模型循环 List/Delete/Create，甚至尝试 Bash 绕过。当前 turn 只保留一次文本收口。
-      state.automationCreateLimitReached = true;
-      recordCompletedToolBatch(state);
-      this.logger?.info("Automation create limit switched turn to text-only response", {
-        event: "automation.create_limit.text_only_continuation",
+    const stopTurnResult = results.find(
+      (result) => result.turnControl?.stopTurnAfterResult === true,
+    );
+    if (stopTurnResult) {
+      await observeRuntimeStage(
+        this,
+        options.modelTraceContext,
+        "continuation.step_finish",
+        () => persistToolModelStepFinish(this, state, options),
+        {},
+        state.turnAbortSignal,
+      );
+      if (stopTurnResult.turnControl?.reason === "automation_create_limit") {
+        // 上限错误只能由用户手动释放名额。把普通 error 继续交给模型，
+        // 导致模型循环 List/Delete/Create，甚至尝试 Bash 绕过。当前 turn 只保留一次文本收口。
+        state.automationCreateLimitReached = true;
+        recordCompletedToolBatch(state);
+        this.logger?.info("Automation create limit switched turn to text-only response", {
+          event: "automation.create_limit.text_only_continuation",
+          module: "core.runtime",
+          reason: stopTurnResult.turnControl.reason,
+          status: "completed",
+          toolCallId: stopTurnResult.toolCallId,
+          toolName: stopTurnResult.toolName,
+        });
+        finishTail();
+        return "continue";
+      }
+      if (state.activeTurn) {
+        await this.fallbackPendingGuidesToQueue({
+          activeTurn: state.activeTurn,
+          events: state.events,
+          reasonCode: "guide.noToolBoundary",
+          traceContext: state.turnTraceContext,
+        });
+      }
+      this.logger?.info("Tool result requested turn stop", {
+        event: "tool.turn_control.stop",
         module: "core.runtime",
-        reason: stopTurnResult.turnControl.reason,
+        reason: stopTurnResult.turnControl?.reason,
         status: "completed",
         toolCallId: stopTurnResult.toolCallId,
         toolName: stopTurnResult.toolName,
       });
-      return "continue";
+      if (state.activeTurn) state.activeTurn.steerable = false;
+      state.turnMachine = new TurnMachineImpl(
+        state.turnMachine.complete(state.modelResponse, "success"),
+      );
+      finishTail();
+      return "break";
     }
-    if (state.activeTurn) {
-      await this.fallbackPendingGuidesToQueue({
-        activeTurn: state.activeTurn,
-        events: state.events,
-        reasonCode: "guide.noToolBoundary",
-        traceContext: state.turnTraceContext,
-      });
-    }
-    this.logger?.info("Tool result requested turn stop", {
-      event: "tool.turn_control.stop",
-      module: "core.runtime",
-      reason: stopTurnResult.turnControl?.reason,
-      status: "completed",
-      toolCallId: stopTurnResult.toolCallId,
-      toolName: stopTurnResult.toolName,
-    });
-    if (state.activeTurn) state.activeTurn.steerable = false;
-    state.turnMachine = new TurnMachineImpl(
-      state.turnMachine.complete(state.modelResponse, "success"),
-    );
-    return "break";
-  }
 
-  await handleToolCallAnomalyWarnings(this, state, {
-    modelTraceContext: options.modelTraceContext,
-    toolCalls: options.toolCalls,
-  });
-  await persistToolModelStepFinish(this, state, options);
-  if (coreToolCalls.length > 0 && results.length === coreToolCalls.length) {
-    state.completedRealToolResultBatch = true;
+    await observeRuntimeStage(
+      this,
+      options.modelTraceContext,
+      "continuation.warnings",
+      () =>
+        handleToolCallAnomalyWarnings(this, state, {
+          modelTraceContext: options.modelTraceContext,
+          toolCalls: options.toolCalls,
+        }),
+      {},
+      state.turnAbortSignal,
+    );
+    await observeRuntimeStage(
+      this,
+      options.modelTraceContext,
+      "continuation.step_finish",
+      () => persistToolModelStepFinish(this, state, options),
+      {},
+      state.turnAbortSignal,
+    );
+    if (coreToolCalls.length > 0 && results.length === coreToolCalls.length) {
+      state.completedRealToolResultBatch = true;
+    }
+    await observeRuntimeStage(
+      this,
+      options.modelTraceContext,
+      "continuation.guide_drain",
+      () => drainInlineGuideForNextRequest(this, state),
+      {},
+      state.turnAbortSignal,
+    );
+    recordCompletedToolBatch(state);
+    finishTail(state.turnAbortSignal.aborted ? "cancelled" : "completed");
+  } catch (error) {
+    finishTail(state.turnAbortSignal.aborted ? "cancelled" : "error");
+    throw error;
   }
-  await drainInlineGuideForNextRequest(this, state);
-  recordCompletedToolBatch(state);
   this.logger?.debug("After inject, message count", {
     compactToolTurnsSinceLastCompact: state.compactTracking?.toolTurnsSinceCompact,
     count: this.messageHistory.getMessageCount(),

@@ -81,10 +81,18 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
     };
     try {
       if (isStopped()) return await cancelled();
-      const legacyOutputEncoding = resolveLegacyExecutionOutputEncoding({
-        platform: this.platform,
-        processEnv: this.processEnv,
-      });
+      const finishEncoding = observeExecutionStage(request, options, "encoding");
+      let legacyOutputEncoding: string | null;
+      try {
+        legacyOutputEncoding = resolveLegacyExecutionOutputEncoding({
+          platform: this.platform,
+          processEnv: this.processEnv,
+        });
+        finishEncoding("completed");
+      } catch (error) {
+        finishEncoding("failed");
+        throw error;
+      }
       const knownPath = this.outputPathForRequest(request, "stdout")!;
       // 请求可能被复用；缓存保存的是实际路径，降级根必须始终来自原有配置。
       const fallbackPath = join(
@@ -131,6 +139,31 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
   async run(
     request: ExecutionRequest,
     options: ExecutionRunOptions = {},
+  ): Promise<ExecutionResult> {
+    const finish = observeExecutionStage(request, options, "run");
+    try {
+      const result = await this.runExecution(request, options);
+      finish(
+        result.status === "cancelled"
+          ? "cancelled"
+          : result.status === "completed"
+            ? "completed"
+            : "failed",
+        {
+          stdoutBytes: result.stdout.bytes,
+          stderrBytes: result.stderr.bytes,
+        },
+      );
+      return result;
+    } catch (error) {
+      finish(options.signal?.aborted ? "cancelled" : "failed");
+      throw error;
+    }
+  }
+
+  private async runExecution(
+    request: ExecutionRequest,
+    options: ExecutionRunOptions,
   ): Promise<ExecutionResult> {
     const startedAt = new Date();
     const useBashMergedOutput = isBashMergedOutputRequest(request);
@@ -182,12 +215,23 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
             }
           }
         : undefined;
-    const legacyOutputEncoding = preparedOutput
-      ? preparedOutput.legacyOutputEncoding
-      : resolveLegacyExecutionOutputEncoding({
-          platform: this.platform,
-          processEnv: this.processEnv,
-        });
+    // 预备 Bash 输出已经执行过编码解析；不能把缓存读取伪装成第二次 IO 阶段。
+    const finishEncoding = preparedOutput
+      ? undefined
+      : observeExecutionStage(request, options, "encoding");
+    let legacyOutputEncoding: string | null;
+    try {
+      legacyOutputEncoding = preparedOutput
+        ? preparedOutput.legacyOutputEncoding
+        : resolveLegacyExecutionOutputEncoding({
+            platform: this.platform,
+            processEnv: this.processEnv,
+          });
+      finishEncoding?.("completed");
+    } catch (error) {
+      finishEncoding?.("failed");
+      throw error;
+    }
     // 任务记录单独解析会重复同步执行 Windows chcp；复用执行时的编码值。
     internalOptions.onOutputEncodingResolved?.(legacyOutputEncoding);
     const file =
@@ -299,6 +343,10 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       options.signal?.addEventListener("abort", abortHandler, { once: true });
     }
 
+    const finishPrepare = observeExecutionStage(request, options, "prepare");
+    let finishSpawn: ReturnType<typeof observeExecutionStage> | undefined;
+    let finishExitStage: ReturnType<typeof observeExecutionStage> | undefined;
+    let finishFirstOutput: ReturnType<typeof observeExecutionStage> | undefined;
     try {
       const prepared = await this.prepareChildSpawn(request, options.signal);
 
@@ -324,12 +372,17 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
         ];
       }
 
+      finishPrepare("completed");
+      finishSpawn = observeExecutionStage(request, options, "spawn");
       const spawnedChild = spawn(
         prepared.command.file,
         prepared.command.args,
         prepared.spawnOptions,
       );
       child = spawnedChild;
+      spawnedChild.once("spawn", () => finishSpawn?.("completed"));
+      finishExitStage = observeExecutionStage(request, options, "exit");
+      finishFirstOutput = observeExecutionStage(request, options, "first_output");
       finishResourceTelemetry = this.trackBashResources(spawnedChild, useBashMergedOutput, () => ({
         timedOut,
         killed: cancelled || outputLimitExceeded,
@@ -341,18 +394,31 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
         finishExit = (state) => {
           if (exited) return;
           exited = true;
+          if (state.error) finishSpawn?.("failed");
           finishResourceTelemetry(state);
           file?.stopWatching();
           if (file) internalOptions.bashLifecycle?.onExit?.();
           resolve(state);
         };
-        spawnedChild.once("error", (error) => finishExit({ error }));
-        spawnedChild.once("exit", (code, signal) =>
-          finishExit({
-            code: code ?? undefined,
-            signal: signal ?? undefined,
-          }),
-        );
+        spawnedChild.once("error", (error) => {
+          finishExitStage?.("failed", { observedExitCount: 0 });
+          finishExit({ error });
+        });
+        spawnedChild.once("exit", (code, signal) => {
+          // finishExit 也用于强制释放等待；只有真实 child exit 才能声称观测到退出。
+          finishExitStage?.(
+            cancelled
+              ? "cancelled"
+              : timedOut || outputLimitExceeded || code !== 0
+                ? "failed"
+                : "completed",
+            {
+              observedExitCount: 1,
+              ...(code === null ? {} : { exitCode: code }),
+            },
+          );
+          finishExit({ code: code ?? undefined, signal: signal ?? undefined });
+        });
       });
 
       const closePromise = new Promise<void>((resolve) => {
@@ -377,6 +443,7 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
             this.progressThresholdMs,
             this.progressIntervalMs,
             (output, outputPreview) => {
+              if (output.bytes > 0) finishFirstOutput?.("completed", { fileSample: 1 });
               this.emit(options, {
                 type: "progress",
                 elapsedMs: Date.now() - startedAt.getTime(),
@@ -427,7 +494,9 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
           }, this.progressIntervalMs);
           progressTimer.unref?.();
         }
-        this.attachPipedOutput(spawnedChild, stdout, stderr, legacyOutputEncoding, options);
+        this.attachPipedOutput(spawnedChild, stdout, stderr, legacyOutputEncoding, options, () =>
+          finishFirstOutput?.("completed"),
+        );
       }
       const inputFailure = this.writeChildInput(spawnedChild, request.stdin);
 
@@ -488,6 +557,11 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       this.emitResult(options, result);
       return result;
     } catch (error) {
+      const phaseStatus =
+        options.signal?.aborted || stopRequested || this.closePromise ? "cancelled" : "failed";
+      finishPrepare(phaseStatus);
+      finishSpawn?.(phaseStatus);
+      finishExitStage?.(phaseStatus);
       if (!child) await file?.discard();
       if (stopRequested || this.closePromise || options.signal?.aborted) {
         return createPreSpawnStoppedResult();
@@ -506,6 +580,12 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       this.emitResult(options, result);
       return result;
     } finally {
+      finishPrepare(
+        options.signal?.aborted || stopRequested || this.closePromise ? "cancelled" : "failed",
+      );
+      finishExitStage?.(cancelled || stopRequested ? "cancelled" : "failed", {
+        observedExitCount: 0,
+      });
       if (!exited)
         finishResourceTelemetry({ error: new Error("Execution ended before child exit") });
       executionSettled = true;
@@ -519,4 +599,50 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
       this.completeActiveExecution(executionId);
     }
   }
+}
+
+function observeExecutionStage(
+  request: ExecutionRequest,
+  options: ExecutionRunOptions,
+  stage: "run" | "prepare" | "encoding" | "spawn" | "first_output" | "exit",
+): (status: "completed" | "failed" | "cancelled", counts?: Record<string, number>) => void {
+  const trace = options.context?.trace ?? request.trace;
+  const startedAt = new Date().toISOString();
+  const started = performance.now();
+  const fields = {
+    event: `io.exec.${stage}`,
+    module: "adapters.exec",
+    stage,
+    startedAt,
+    traceId: trace?.traceId,
+    spanId: trace?.spanId,
+    parentSpanId: trace?.parentSpanId,
+    sessionId: trace?.sessionId,
+    turnId: trace?.turnId,
+    queryId: trace?.queryId,
+    stepId: trace?.stepId,
+    logicalCallId: trace?.logicalCallId,
+    requestId: trace?.requestId,
+    batchId: trace?.batchId,
+    toolCallId:
+      typeof trace?.attributes?.toolCallId === "string" ? trace.attributes.toolCallId : undefined,
+  };
+  const log = (status: "started" | "completed" | "failed" | "cancelled", extra = {}) => {
+    try {
+      options.context?.logger.info("Execution IO stage", { ...fields, ...extra, status });
+    } catch {
+      /* 诊断不能改变执行或输出控制 */
+    }
+  };
+  if (stage !== "first_output") log("started");
+  let ended = false;
+  return (status, counts) => {
+    if (ended) return;
+    ended = true;
+    log(status, {
+      ...counts,
+      endedAt: new Date().toISOString(),
+      durationMs: Math.max(0, performance.now() - started),
+    });
+  };
 }

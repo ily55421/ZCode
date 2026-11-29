@@ -7,7 +7,7 @@ import { setCliProcessTitle, setPluginHostProcessTitle } from "./process-name.js
 import { applyCliRuntimeEnvSanitization, mintStandaloneCuaCredentialsIfEligible } from "./env.js";
 import { ensureSeaRuntimeTools } from "./sea-runtime-tools.js";
 import { isPluginHostInvocation, runPluginHostCommand } from "./plugin-host-command.js";
-import { scheduleCliExitWatchdog } from "./shutdown.js";
+import { flushLocalLogs, flushLocalLogsBeforeExit } from "./shutdown.js";
 import { installCliProcessErrorBoundary } from "./process-errors.js";
 import { installProtocolStderrBoundary } from "./protocol-stderr.js";
 import { createProtocolProcessLifecycle } from "./protocol-lifecycle.js";
@@ -106,17 +106,19 @@ async function main(): Promise<void> {
     if (lifecycle) {
       await lifecycle.complete(normalizeProcessExitCode(process.exitCode));
     } else {
+      // headless/TUI 等待日志前启用原 watchdog，避免挂起 fsync 阻塞整个退出边界。
+      const exitCode = normalizeProcessExitCode(process.exitCode);
+      if (!isPluginHostInvocation(argv) || exitCode !== 0) {
+        await flushLocalLogsBeforeExit({ exitCode });
+      } else {
+        // plugin-host 的 stdio 是服务存活条件，成功启动不能安装一次性退出 watchdog。
+        await flushLocalLogs();
+      }
       if (tuiStderr) {
         tuiStderr.restore();
       }
       runtimeWarnings.restore();
       disposeProcessErrorBoundary?.();
-      // plugin-host 的 main() 在 MCP server.connect() 完成后会返回，但此时
-      // stdio handle 正是服务的存活条件。一次性 CLI watchdog 不能把它误判为泄漏并强退。
-      const exitCode = normalizeProcessExitCode(process.exitCode);
-      if (!isPluginHostInvocation(argv) || exitCode !== 0) {
-        scheduleCliExitWatchdog({ exitCode });
-      }
       restoreConsole?.();
     }
   }

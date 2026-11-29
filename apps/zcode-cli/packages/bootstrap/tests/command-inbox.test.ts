@@ -1,5 +1,9 @@
 // Command inbox 单测（M2，10-protocol-spec §6.2/§6.3 的 ACK 裁决表）。
 import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createNodeLoggerFactory, flushLocalLogs } from "@zcode/adapters/logging";
 import type {
   CommandAck,
   CommandEnvelope,
@@ -30,6 +34,93 @@ function envelope(partial: Partial<CommandEnvelope> = {}): CommandEnvelope {
 }
 
 describe("CommandInbox ACK 裁决", () => {
+  it("persists traced FIFO admission and isolates observation failures", async () => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-inbox-log-"));
+    const logger = createNodeLoggerFactory({ logDir }).createLogger("inbox");
+    const trace = {
+      traceId: "trace-inbox" as never,
+      spanId: "span-inbox",
+      attributes: { secret: "private-attribute" },
+    };
+    try {
+      const inbox = new CommandInbox(makeHost({ logger, getTraceContext: () => trace }));
+      const first = await inbox.handle(envelope({ payload: { text: "private-command" } }));
+      if (first.kind !== "execute") throw new Error("expected execution");
+      let admitted = false;
+      const second = inbox.handle(envelope({ commandId: "cmd-2" })).then((outcome) => {
+        admitted = true;
+        return outcome;
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(admitted).toBe(false);
+      first.settle({ status: "accepted" });
+      const next = await second;
+      if (next.kind !== "execute") throw new Error("expected second execution");
+      next.settle({ status: "accepted" });
+      await flushLocalLogs();
+      const files = await readdir(logDir);
+      const contents = (
+        await Promise.all(files.map((file) => readFile(join(logDir, file), "utf8")))
+      ).join("");
+      const entries = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .map((entry) => ({ ...entry.context, ...entry }));
+      expect(entries).toHaveLength(2);
+      expect(entries[1]).toMatchObject({
+        traceId: "trace-inbox",
+        spanId: "span-inbox",
+        commandId: "cmd-2",
+        outcome: "accepted",
+      });
+      expect(entries[1].queueWaitMs).toBeGreaterThan(0);
+      expect(contents).not.toContain("private-");
+      const throwingLogger = logger.child({});
+      throwingLogger.info = () => {
+        throw new Error("diagnostic failure");
+      };
+      const isolated = new CommandInbox(
+        makeHost({
+          logger: throwingLogger,
+          getTraceContext: () => {
+            throw new Error("trace failure");
+          },
+        }),
+      );
+      const result = await isolated.handle(envelope());
+      expect(result.kind).toBe("execute");
+      if (result.kind === "execute") result.settle({ status: "accepted" });
+    } finally {
+      await flushLocalLogs();
+      await rm(logDir, { recursive: true, force: true });
+    }
+  });
+  it("closes admission once for accepted, duplicate and rejected commands without payload", async () => {
+    const info = vi.fn();
+    const logger = { info, debug: vi.fn(), warn: vi.fn(), error: vi.fn(), child: () => logger };
+    const inbox = new CommandInbox(makeHost({ logger }));
+    const first = await inbox.handle(envelope({ payload: { text: "private-command" } }));
+    expect(first.kind).toBe("execute");
+    if (first.kind !== "execute") return;
+    first.settle({ status: "accepted" });
+    await inbox.handle(envelope({ payload: { text: "private-command" } }));
+    await inbox.handle(envelope({ commandId: "invalid", payload: { nope: true } }));
+    const summaries = info.mock.calls
+      .map((call) => call[1])
+      .filter(
+        (record) =>
+          record?.event === "tool.pipeline.command.admission" && record.status !== "started",
+      );
+    expect(summaries).toHaveLength(3);
+    expect(summaries.map((record) => record.outcome)).toEqual([
+      "accepted",
+      "duplicate",
+      "rejected",
+    ]);
+    expect(JSON.stringify(summaries)).not.toContain("private-command");
+    for (const record of summaries) expect(record.durationMs).toBeGreaterThanOrEqual(0);
+  });
   it("重启等待在途命令结算，之后查询重新读取持久事实", async () => {
     const lookup = vi.fn(async () => null);
     const inbox = new CommandInbox(makeHost({ lookupDiscardedCommand: lookup }));

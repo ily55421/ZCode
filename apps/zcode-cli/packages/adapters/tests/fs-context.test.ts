@@ -23,6 +23,8 @@ import {
   READ_MAX_FILE_SIZE_BYTES,
 } from "@zcode/contracts";
 import { createNodeContextSourceAdapter } from "../src/context/index.js";
+import { createRootTraceContext } from "@zcode/contracts";
+import { createNodeLoggerFactory, flushLocalLogs } from "../src/logging/index.js";
 import {
   createNodeFileSystemAdapter,
   setRipgrepTimeoutMsForTests,
@@ -50,6 +52,115 @@ class HangingRipgrepWorker extends EventEmitter {
 }
 
 describe("Node file and context adapters", () => {
+  it("persists safe scan and return counts with real IO boundaries", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zcode-fs-observation-"));
+    const logDir = join(dir, "logs");
+    const root = join(dir, "private-root");
+    const logger = createNodeLoggerFactory({ logDir }).createLogger("test.fs");
+    const trace = createRootTraceContext({ attributes: { secret: "private-attribute" } });
+    const fs = createNodeFileSystemAdapter({ logger, textSearchEngine: "javascript" });
+    try {
+      await mkdir(root);
+      await writeFile(join(root, "private-file.txt"), "private-needle\nprivate-needle");
+      await writeFile(join(root, "other.txt"), "other");
+      const result = await fs.searchFiles({ path: root, pattern: "*.txt", maxResults: 1, trace });
+      expect(result.files).toHaveLength(1);
+      await fs.searchText({ path: root, pattern: "private-needle", trace });
+      const controller = new AbortController();
+      controller.abort();
+      await expect(
+        fs.searchFiles({ path: root, pattern: "*", trace }, { signal: controller.signal }),
+      ).rejects.toBeDefined();
+      await expect(fs.searchText({ path: root, pattern: "", trace })).rejects.toBeDefined();
+      const read = await fs.readTextFile({ path: join(root, "private-file.txt"), trace });
+      await fs.readTextFileRange({ path: join(root, "private-file.txt"), limitLines: 1, trace });
+      await fs.writeTextFile({ path: join(root, "other.txt"), content: "private-write", trace });
+      await flushLocalLogs();
+      const logs = (
+        await Promise.all(
+          (await readdir(logDir)).map((name) => readFile(join(logDir, name), "utf8")),
+        )
+      ).join("");
+      const records = logs
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      const glob = records.find(
+        (record) => record.event === "io.fs.search_files" && record.status === "completed",
+      );
+      expect(glob).toMatchObject({
+        traceId: trace.traceId,
+        context: { scannedFiles: 2, returnedCount: 1, matchedFiles: 2 },
+      });
+      expect(
+        records.find(
+          (record) => record.event === "io.fs.search_text" && record.status === "completed",
+        ),
+      ).toMatchObject({
+        traceId: trace.traceId,
+        context: {
+          scannedFiles: 2,
+          bytesRead: Buffer.byteLength("private-needle\nprivate-needleother"),
+          matchedCount: 2,
+          returnedCount: 1,
+        },
+      });
+      expect(records.find((record) => record.event === "io.fs.read_text")).toMatchObject({
+        context: { bytesRead: read.bytesRead },
+      });
+      expect(records.find((record) => record.event === "io.fs.write_text")).toMatchObject({
+        context: { bytesWritten: Buffer.byteLength("private-write") },
+      });
+      expect(records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: "io.fs.search_text", status: "failed" }),
+        ]),
+      );
+      expect(glob.durationMs).toBeGreaterThanOrEqual(0);
+      expect(Date.parse(glob.context.endedAt)).toBeGreaterThanOrEqual(
+        Date.parse(glob.context.startedAt),
+      );
+      expect(records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: "io.fs.search_files", status: "cancelled" }),
+        ]),
+      );
+      expect(logs).not.toContain("private-root");
+      expect(logs).not.toContain("private-file");
+      expect(logs).not.toContain("private-needle");
+      expect(logs).not.toContain("private-attribute");
+      expect(logs).not.toContain("private-write");
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+  it("isolates logger failures from file results and original errors", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "zcode-fs-logger-failure-"));
+    const fail = () => {
+      throw new Error("logger failed");
+    };
+    const logger = { info: fail, debug: fail, warn: fail, error: fail, child: () => logger };
+    const fs = createNodeFileSystemAdapter({ logger, textSearchEngine: "javascript" });
+    try {
+      const path = join(dir, "file.txt");
+      await expect(fs.writeTextFile({ path, content: "needle" })).resolves.toMatchObject({
+        bytesWritten: 6,
+      });
+      await expect(fs.readTextFile({ path })).resolves.toMatchObject({ content: "needle" });
+      await expect(fs.searchFiles({ path: dir, pattern: "*" })).resolves.toMatchObject({
+        numFiles: 1,
+      });
+      await expect(fs.searchText({ path: dir, pattern: "needle" })).resolves.toMatchObject({
+        numMatches: 1,
+      });
+      await expect(fs.readTextFile({ path: join(dir, "missing") })).rejects.toMatchObject({
+        code: "not_found",
+      });
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  });
+
   it("creates directory parents idempotently through FileSystemPort", async () => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-fs-directory-"));
     const path = join(dir, "nested", "memory");

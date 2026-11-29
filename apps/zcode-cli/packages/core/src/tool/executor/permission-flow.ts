@@ -39,6 +39,11 @@ import {
 } from "./permission-rules-persistence.js";
 import { buildDefaultPermissionUpdates } from "./permission-suggestions.js";
 import type { ToolExecutorDeps } from "./types.js";
+import {
+  elapsedToolMs,
+  type ToolExecutionObservation,
+  type ToolObservationStage,
+} from "./telemetry.js";
 import { summarizeInput } from "./utils.js";
 
 const READ_TOOL_NAME = "Read";
@@ -142,11 +147,16 @@ export async function resolveToolPermission(
   signal?: AbortSignal,
   telemetry?: ToolExecutionSpanWriter,
   preparedContext?: ToolRuntimePermissionCapabilityContext,
+  observation?: ToolExecutionObservation,
 ): Promise<PermissionFlowResult> {
+  const run = <T>(stage: ToolObservationStage, operation: () => Promise<T> | T) =>
+    observation ? observation.run(stage, operation) : operation();
+  const runSync = <T>(stage: ToolObservationStage, operation: () => T) =>
+    observation ? observation.runSync(stage, operation) : operation();
   const context = resolvePermissionFlowContext(deps, mode, preparedContext);
   let projectRules: PermissionRuleset | null;
   try {
-    projectRules = await loadProjectPermissionRuleset(deps);
+    projectRules = await run("permission_rules", () => loadProjectPermissionRuleset(deps));
   } catch (error) {
     return {
       allowed: false,
@@ -174,14 +184,16 @@ export async function resolveToolPermission(
           }),
         ),
       };
-    const { decision: staticDecision, rulePolicy } = checkStaticToolPermission(deps, {
-      context,
-      entry,
-      executionInput,
-      mode,
-      projectRules,
-      toolName: toolCall.name,
-    });
+    const { decision: staticDecision, rulePolicy } = runSync("permission_evaluation", () =>
+      checkStaticToolPermission(deps, {
+        context,
+        entry,
+        executionInput,
+        mode,
+        projectRules,
+        toolName: toolCall.name,
+      }),
+    );
     let decision = staticDecision;
     if (firstInput && decision.approvalMode !== "user-once") {
       decision = applyPreToolPermissionDecision(decision, preToolHookResult, mode);
@@ -248,7 +260,9 @@ export async function resolveToolPermission(
     const toolApproval =
       decision.approvalMode === "user-once"
         ? { gate: "ask" as const }
-        : resolveToolApproval(deps, toolCall, entry, executionInput, traceContext);
+        : runSync("approval_preparation", () =>
+            resolveToolApproval(deps, toolCall, entry, executionInput, traceContext),
+          );
     // 判定自带的选项策略（Plan 下的 MCP 询问）覆盖工具声明的策略。
     const approval =
       decision.optionsPolicy && toolApproval.gate === "ask"
@@ -260,7 +274,7 @@ export async function resolveToolPermission(
     }
 
     const requestId = "perm_" + crypto.randomUUID();
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const suggestedPermissionUpdates =
       decision.approvalMode === "user-once"
         ? []
@@ -274,19 +288,22 @@ export async function resolveToolPermission(
     let transition: PermissionResponseTransition;
     let resolved: PermissionBrokerResult;
     try {
-      let outcome = await requestPermissionResponse({
-        deps,
-        toolCall,
-        input: executionInput,
-        decision,
-        mode,
-        requestId,
-        traceContext,
-        suggestedPermissionUpdates,
-        approval,
-        runHooks: hooksAvailable && decision.approvalMode !== "user-once",
-        signal,
-      });
+      let outcome = await run("permission_request", () =>
+        requestPermissionResponse({
+          deps,
+          toolCall,
+          input: executionInput,
+          decision,
+          mode,
+          requestId,
+          traceContext,
+          suggestedPermissionUpdates,
+          approval,
+          runHooks: hooksAvailable && decision.approvalMode !== "user-once",
+          signal,
+          observation,
+        }),
+      );
       hooksAvailable = false;
       let rewrite: PermissionResponseTransition | undefined;
       // 非 guarded 保留已发布的 Hook/project/Memory 重判范围与授权语义。
@@ -296,15 +313,17 @@ export async function resolveToolPermission(
           entry,
           deps,
         );
-        const recheck = recheckPermissionHookModifiedInput({
-          context,
-          deps,
-          entry,
-          mode,
-          modifiedInput: normalized,
-          projectRules,
-          toolCall,
-        });
+        const recheck = runSync("permission_recheck", () =>
+          recheckPermissionHookModifiedInput({
+            context,
+            deps,
+            entry,
+            mode,
+            modifiedInput: normalized,
+            projectRules,
+            toolCall,
+          }),
+        );
         if (recheck.permissionDecision?.decision === "ask") {
           // 旧分支用同一 requestId 再次调用 broker，迟到响应可能批准新输入。
           // 保留原有 project/Memory 重判范围，生命周期改走相同的结束→新建转换。
@@ -353,9 +372,11 @@ export async function resolveToolPermission(
         result: { allowed: false, result: createErrorResult(toolCall, coreError) },
       };
     }
-    permissionWaitMs += Math.max(0, Date.now() - startedAt);
+    permissionWaitMs += elapsedToolMs(startedAt);
     // 只有此处结束请求：校验错误、取消、改写和正常响应都发一次终态。
-    await emitPermissionResolved(deps, toolCall, requestId, resolved, traceContext);
+    await run("permission_resolved_publish", () =>
+      emitPermissionResolved(deps, toolCall, requestId, resolved, traceContext),
+    );
     deps.logger?.info("Tool permission resolved", {
       ...traceContextToLogContext(traceContext),
       event: "tool.permission.resolved",
@@ -387,23 +408,27 @@ export async function resolveToolPermission(
           }),
         ),
       };
-    const updateFailure = await applyGrantedPermissionUpdates({
-      deps,
-      permissionUpdates: resolved.permissionUpdates,
-      requestId,
-      sessionPermissionUpdates: resolved.sessionPermissionUpdates,
-      toolCall,
-      traceContext,
-    });
+    const updateFailure = await run("permission_updates", () =>
+      applyGrantedPermissionUpdates({
+        deps,
+        permissionUpdates: resolved.permissionUpdates,
+        requestId,
+        sessionPermissionUpdates: resolved.sessionPermissionUpdates,
+        toolCall,
+        traceContext,
+      }),
+    );
     if (updateFailure) return { allowed: false, result: updateFailure };
-    const adjusted = applyPermissionInputAdjustments({
-      deps,
-      entry,
-      toolCall,
-      executionInput: result.executionInput,
-      adjustments: resolved.inputAdjustments,
-      traceContext,
-    });
+    const adjusted = runSync("permission_adjustments", () =>
+      applyPermissionInputAdjustments({
+        deps,
+        entry,
+        toolCall,
+        executionInput: result.executionInput,
+        adjustments: resolved.inputAdjustments,
+        traceContext,
+      }),
+    );
     if (!adjusted.ok) return { allowed: false, result: adjusted.result };
     return {
       ...result,

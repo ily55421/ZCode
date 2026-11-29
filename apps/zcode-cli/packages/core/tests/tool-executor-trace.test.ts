@@ -1,4 +1,7 @@
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   CoreErrorType,
@@ -20,6 +23,8 @@ import {
   type ToolArtifactStorePort,
   type ToolArtifactReadRequest,
   type ToolArtifactWriteRequest,
+  type Logger,
+  type LogContext,
 } from "@zcode/contracts";
 import { OFFICIAL_CUA_PERMISSION_RULE_TOOL_NAME } from "@zcode/shared";
 import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
@@ -34,6 +39,720 @@ import type {
   ToolHandler,
 } from "../src/tool/types.js";
 import { createTestRuntimeModel } from "./test-runtime-model.js";
+import {
+  executeTools as executeRuntimeTools,
+  scheduleTools as scheduleRuntimeTools,
+} from "../src/runtime/methods/tools.js";
+
+function recordingStageLogger() {
+  const logs: LogContext[] = [];
+  const record = (_message: string, context?: LogContext) => {
+    if (context) logs.push(context);
+  };
+  const logger: Logger = {
+    debug: record,
+    info: record,
+    warn: record,
+    error: (_message, _error, context) => record(_message, context),
+    child: () => logger,
+  };
+  return { logger, logs };
+}
+
+describe("executor local lifecycle observation", () => {
+  it("flushes unique denied, failed, timed out, cancelled and background terminals to real JSONL", async () => {
+    const { createNodeLoggerFactory, flushLocalLogs } = await import("@zcode/adapters/logging");
+    const root = await mkdtemp(join(tmpdir(), "zcode-executor-terminal-jsonl-"));
+    const sessionId = createSessionId("terminal-jsonl-matrix");
+    const traceContext = createRootTraceContext({ sessionId });
+    const privateText = "private-input-output-never-in-monitoring";
+    const logger = createNodeLoggerFactory({ logDir: root, console: false }).createLogger(
+      "executor.acceptance",
+    );
+    const scenarios = ["deny", "handler", "timeout", "cancel", "background"] as const;
+    try {
+      for (const scenario of scenarios) {
+        const registry = createToolRegistry();
+        const entry = createContractToolEntry({
+          name: "DiskObservedTool",
+          timeoutMs: scenario === "timeout" ? 5 : undefined,
+          handler: async () => {
+            if (scenario === "timeout") await new Promise<never>(() => {});
+            if (scenario === "handler") throw new Error("controlled fixture handler failure");
+            return scenario === "background"
+              ? { status: "backgrounded", backgroundTaskId: "disk-background", value: privateText }
+              : privateText;
+          },
+          outputSchema:
+            scenario === "background"
+              ? { type: "object", additionalProperties: true }
+              : { type: "string" },
+        });
+        if (scenario === "deny") entry.permission = { ...entry.permission, needsApproval: true };
+        registry.register(entry);
+        const controller = new AbortController();
+        if (scenario === "cancel") controller.abort();
+        const executor = createToolExecutor({
+          registry,
+          logger,
+          sessionId,
+          traceContext,
+          permissionService: new PermissionService(defaultPermissionConfig),
+          emitEvent: async () => {},
+        });
+        const result = await executor.execute(
+          { id: `disk-${scenario}`, name: entry.metadata.name, input: { value: privateText } },
+          { signal: controller.signal },
+        );
+        if (scenario === "timeout") expect(result.error?.type).toBe(CoreErrorType.ToolTimeout);
+      }
+      await flushLocalLogs();
+      const files = (await readdir(root)).filter((name) => name.endsWith(".jsonl"));
+      const contents = (
+        await Promise.all(files.map((name) => readFile(join(root, name), "utf8")))
+      ).join("");
+      const entries = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      for (const scenario of scenarios) {
+        const terminals = entries.filter(
+          (entry) =>
+            entry.event === "tool.execution.terminal" && entry.toolCallId === `disk-${scenario}`,
+        );
+        expect(terminals).toHaveLength(1);
+        expect(terminals[0]).toMatchObject({
+          traceId: traceContext.traceId,
+          sessionId,
+          status:
+            scenario === "cancel"
+              ? "cancelled"
+              : scenario === "background"
+                ? "completed"
+                : "failed",
+          context: {
+            pipelineSchemaVersion: 1,
+            outcome:
+              scenario === "deny"
+                ? "denied"
+                : scenario === "cancel"
+                  ? "cancelled"
+                  : scenario === "background"
+                    ? "completed"
+                    : "failed",
+          },
+        });
+      }
+      expect(entries).toContainEqual(
+        expect.objectContaining({
+          event: "background_task.publish",
+          toolCallId: "disk-background",
+          traceId: traceContext.traceId,
+          context: expect.objectContaining({
+            sessionEventType: SessionEventType.BackgroundTaskCompleted,
+          }),
+        }),
+      );
+      expect(contents).not.toContain(privateText);
+      expect(
+        entries.every(
+          (entry) => entry.logWriter.failedEntries === 0 && entry.logWriter.droppedEntries === 0,
+        ),
+      ).toBe(true);
+    } finally {
+      await flushLocalLogs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("samples fixed lightweight batches with the real JSONL writer and separate flush timing", async () => {
+    const { createNodeLoggerFactory, flushLocalLogs } = await import("@zcode/adapters/logging");
+    const root = await mkdtemp(join(tmpdir(), "zcode-executor-writer-sample-"));
+    const registry = createToolRegistry();
+    registry.register(
+      createContractToolEntry({
+        name: "SampleTool",
+        handler: async (input) => JSON.stringify(input),
+      }),
+    );
+    const calls = Array.from({ length: 16 }, (_, index) => ({
+      id: `sample-${index}`,
+      name: "SampleTool",
+      input: { index, marker: "fixed-lightweight-sample" },
+    }));
+    const schedule = new ToolScheduler({ maxConcurrency: 4 }).schedule(
+      calls.map((call) => ({ toolCallId: call.id as never, dependsOn: [] })),
+    );
+    const logger = createNodeLoggerFactory({ logDir: root, console: false }).createLogger(
+      "executor.writer-sample",
+    );
+    const executor = createToolExecutor({
+      registry,
+      logger,
+      maxConcurrency: 4,
+      sessionId: createSessionId("logger-sample"),
+      permissionService: new PermissionService(defaultPermissionConfig),
+      emitEvent: async () => {},
+    });
+    const readLogs = async () =>
+      (
+        await Promise.all(
+          (
+            await readdir(root)
+          )
+            .filter((name) => name.endsWith(".jsonl"))
+            .map((name) => readFile(join(root, name), "utf8")),
+        )
+      ).join("");
+    const executeMs: number[] = [];
+    const flushMs: number[] = [];
+    let warmupBytes = 0;
+    let warmupLines = 0;
+    let resultSha256: string | undefined;
+    try {
+      for (let sample = -3; sample < 11; sample++) {
+        const startedAt = performance.now();
+        const iterator = executor.executeSchedule(calls, schedule);
+        let next = await iterator.next();
+        while (!next.done) next = await iterator.next();
+        const executionDuration = performance.now() - startedAt;
+        const flushStartedAt = performance.now();
+        await flushLocalLogs();
+        const flushDuration = performance.now() - flushStartedAt;
+        const hash = createHash("sha256")
+          .update(
+            JSON.stringify(
+              next.value.map((result) => ({
+                id: result.toolCallId,
+                success: result.success,
+                output: result.modelContent,
+                bytes: result.serialization?.returnedBytes,
+                truncated: result.serialization?.truncated,
+              })),
+            ),
+          )
+          .digest("hex");
+        resultSha256 ??= hash;
+        expect(hash).toBe(resultSha256);
+        if (sample >= 0) {
+          executeMs.push(executionDuration);
+          flushMs.push(flushDuration);
+        }
+        if (sample === -1) {
+          const warmup = await readLogs();
+          warmupBytes = Buffer.byteLength(warmup);
+          warmupLines = warmup.trim().split("\n").length;
+        }
+      }
+      const contents = await readLogs();
+      const entries = contents
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      const sortedExecution = [...executeMs].sort((a, b) => a - b);
+      const sortedFlush = [...flushMs].sort((a, b) => a - b);
+      const sourceSha256 = await Promise.all(
+        ["call-runner.ts", "batch-runner.ts", "telemetry.ts"].map(async (file) => ({
+          file,
+          sha256: createHash("sha256")
+            .update(await readFile(new URL(`../src/tool/executor/${file}`, import.meta.url)))
+            .digest("hex"),
+        })),
+      );
+      expect(
+        entries.every(
+          (entry) => entry.logWriter.failedEntries === 0 && entry.logWriter.droppedEntries === 0,
+        ),
+      ).toBe(true);
+      expect(resultSha256).toBe("4fcd6d7ed138e12f956bcf69812b31d9ff59eb8e798ae422e6d3fb9190b8e476");
+      process.stdout.write(
+        `executor-observation-jsonl-samples ${JSON.stringify({
+          warmup: 3,
+          samples: 11,
+          callsPerSample: 16,
+          resultSha256,
+          executeMs,
+          flushMs,
+          executeP50Ms: sortedExecution[5],
+          executeP95Ms: sortedExecution[10],
+          flushP50Ms: sortedFlush[5],
+          flushP95Ms: sortedFlush[10],
+          logCount: entries.length - warmupLines,
+          logBytes: Buffer.byteLength(contents) - warmupBytes,
+          sourceSha256,
+        })}\n`,
+      );
+    } finally {
+      await flushLocalLogs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  it.each([
+    ["success", undefined],
+    ["lookup", "lookup"],
+    ["retain", "retain_execution"],
+    ["cancel", "cancelled_before_handler"],
+    ["live", "live_resolution"],
+    ["schema", "validation"],
+    ["semantic", "tool_validation"],
+    ["resolve", "input_resolution"],
+    ["pre-deny", "pre_hook"],
+    ["hook-input", "hook_input_validation"],
+    ["permission", "permission"],
+    ["handler", "handler"],
+    ["output", "output_validation"],
+    ["serialize", "serialize"],
+    ["post", "post_hook"],
+    ["started", "started_publish"],
+    ["terminal", "terminal_publish"],
+    ["background", "background_registration"],
+  ] as const)("closes %s once with safe stage facts", async (scenario, failureStage) => {
+    const { logger, logs } = recordingStageLogger();
+    const sessionId = createSessionId("stage-observation");
+    const traceContext = createRootTraceContext({ sessionId });
+    const toolCallId = createToolCallId(`stage-${scenario}`);
+    const privateText = "/private/customer/command --password sensitive-output";
+    const registry = createToolRegistry();
+    const failure = () => {
+      throw new Error(privateText);
+    };
+    const entry = createContractToolEntry({
+      name: "ObservedTool",
+      handler: async () => {
+        if (scenario === "handler") failure();
+        return scenario === "background"
+          ? { backgroundTaskId: "background-observed", status: "backgrounded" }
+          : privateText;
+      },
+    });
+    if (scenario === "retain") entry.retainExecution = failure;
+    if (scenario === "live")
+      entry.resolveForExecution = async () => ({ status: "unavailable", message: privateText });
+    if (scenario === "schema" || scenario === "hook-input")
+      entry.inputSchema = {
+        type: "object",
+        properties: { value: { type: "string" } },
+        required: ["value"],
+      };
+    if (scenario === "semantic") entry.validateInput = failure;
+    if (scenario === "resolve") entry.resolveInput = async () => failure();
+    if (scenario === "output") entry.outputSchema = { type: "number" };
+    if (scenario === "serialize") entry.formatModelContent = failure;
+    if (scenario === "permission") entry.permission = { ...entry.permission, needsApproval: true };
+    // 后台登记走真实 Bash 分派，注入事件错误只检验阶段，不改变后台 owner。
+    if (scenario === "background") {
+      entry.metadata = { ...entry.metadata, name: "Bash" };
+      entry.outputSchema = { type: "object", additionalProperties: true };
+    }
+    if (scenario !== "lookup") registry.register(entry);
+    const controller = new AbortController();
+    if (scenario === "cancel") controller.abort();
+    const executor = createToolExecutor({
+      registry,
+      logger,
+      sessionId,
+      traceContext,
+      permissionService: new PermissionService(defaultPermissionConfig),
+      hookRunner: {
+        run: async (input) => {
+          if (scenario === "post" && input.hookEventName === HookEventName.PostToolUse) failure();
+          return {
+            additionalContexts: [privateText],
+            ...(scenario === "pre-deny" ? { permissionBehavior: "deny" as const } : {}),
+            ...(scenario === "hook-input" ? { updatedInput: { value: 42 } } : {}),
+          };
+        },
+      },
+      emitEvent: async (event) => {
+        if (
+          (scenario === "started" && event.type === SessionEventType.ToolCallStarted) ||
+          (scenario === "terminal" && event.type === SessionEventType.ToolCallResult) ||
+          (scenario === "background" && event.type === SessionEventType.BackgroundTaskStarted)
+        )
+          failure();
+      },
+    });
+    let result: ToolExecutionResult | undefined;
+    try {
+      result = await executor.execute(
+        {
+          id: toolCallId,
+          name: entry.metadata.name,
+          input: { value: scenario === "schema" ? 42 : privateText },
+        },
+        { signal: controller.signal },
+      );
+    } catch (error) {
+      expect(["semantic", "resolve", "started"]).toContain(scenario);
+      expect(error).toBeInstanceOf(Error);
+    }
+    const terminals = logs.filter((log) => log.event === "tool.execution.terminal");
+    expect(terminals).toHaveLength(1);
+    expect(terminals[0]).toMatchObject({
+      traceId: traceContext.traceId,
+      toolCallId,
+      status:
+        scenario === "success"
+          ? "completed"
+          : scenario === "cancel" || scenario === "retain"
+            ? "cancelled"
+            : "failed",
+      ...(failureStage ? { failureStage } : {}),
+      startedAt: expect.any(String),
+      endedAt: expect.any(String),
+      durationMs: expect.any(Number),
+    });
+    const stages = logs.filter((log) => log.event === "tool.execution.stage");
+    const starts = stages.filter((log) => log.status === "started");
+    const ends = stages.filter((log) => log.status !== "started");
+    expect(starts.length).toBeGreaterThan(0);
+    expect(ends.map((log) => log.stageSequence).sort((a, b) => Number(a) - Number(b))).toEqual(
+      starts.map((log) => log.stageSequence),
+    );
+    for (const log of ends) {
+      expect(log.durationMs).toBeGreaterThanOrEqual(0);
+      expect(log).toHaveProperty("startedAt");
+      expect(log).toHaveProperty("endedAt");
+    }
+    if (scenario === "success") {
+      expect(ends.map((log) => log.stage)).toEqual(
+        expect.arrayContaining([
+          "admission",
+          "lookup",
+          "validation",
+          "tool_validation",
+          "pre_hook",
+          "permission",
+          "started_publish",
+          "handler",
+          "output_validation",
+          "serialize",
+          "post_hook",
+          "context_formatting",
+          "terminal_publish",
+          "background_registration",
+        ]),
+      );
+      expect(result?.success).toBe(true);
+    }
+    expect(JSON.stringify([...stages, ...terminals])).not.toContain(privateText);
+  });
+
+  it("measures stages monotonically through wall clock rollback and keeps duration semantics", async () => {
+    const { logger, logs } = recordingStageLogger();
+    const registry = createToolRegistry();
+    let clock = 100;
+    let wall = 10_000;
+    const mono = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const date = vi.spyOn(Date, "now").mockImplementation(() => wall);
+    registry.register(
+      createContractToolEntry({
+        name: "ClockTool",
+        handler: async () => {
+          clock += 7;
+          wall -= 500;
+          return "ok";
+        },
+      }),
+    );
+    try {
+      const executor = createToolExecutor({
+        registry,
+        logger,
+        sessionId: createSessionId("clock"),
+        permissionService: new PermissionService(defaultPermissionConfig),
+        emitEvent: async (event) => {
+          if (event.type === SessionEventType.ToolCallStarted) {
+            clock += 3;
+            wall += 3;
+          }
+          if (event.type === SessionEventType.ToolCallResult) clock += 11;
+        },
+      });
+      const result = await executor.execute({ id: "clock-call", name: "ClockTool", input: {} });
+      const handler = logs.find(
+        (log) =>
+          log.event === "tool.execution.stage" &&
+          log.stage === "handler" &&
+          log.status === "completed",
+      );
+      expect(handler?.durationMs).toBe(7);
+      expect(result.performance?.handlerMs).toBe(7);
+      expect(result.durationMs).toBe(-497);
+      expect(logs.find((log) => log.event === "tool.execution.terminal")?.durationMs).toBe(21);
+    } finally {
+      mono.mockRestore();
+      date.mockRestore();
+    }
+  });
+
+  it.each(["timeout", "cancel"] as const)(
+    "closes a running %s with its actual handler interval",
+    async (outcome) => {
+      const { logger, logs } = recordingStageLogger();
+      const registry = createToolRegistry();
+      const controller = new AbortController();
+      registry.register(
+        createContractToolEntry({
+          name: "InterruptedTool",
+          timeoutMs: 10,
+          handler: async (_input, context) => {
+            if (outcome === "cancel") queueMicrotask(() => controller.abort());
+            await new Promise<void>((resolve) =>
+              context.abortSignal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+            return "interrupted";
+          },
+        }),
+      );
+      const executor = createToolExecutor({
+        registry,
+        logger,
+        sessionId: createSessionId("interrupted-observed"),
+        permissionService: new PermissionService(defaultPermissionConfig),
+        emitEvent: async () => {},
+      });
+      const result = await executor.execute(
+        { id: "interrupted-observed", name: "InterruptedTool", input: {} },
+        { signal: controller.signal },
+      );
+      expect(result.error?.type).toBe(
+        outcome === "timeout" ? CoreErrorType.ToolTimeout : CoreErrorType.ToolCancelled,
+      );
+      expect(logs.filter((log) => log.event === "tool.execution.terminal")).toEqual([
+        expect.objectContaining({
+          failureStage: "handler",
+          status: outcome === "timeout" ? "failed" : "cancelled",
+        }),
+      ]);
+      expect(
+        logs.filter(
+          (log) =>
+            log.event === "tool.execution.stage" &&
+            log.stage === "handler" &&
+            log.status !== "started",
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("samples identical lightweight candidate batches with and without a recording logger", async () => {
+    const registry = createToolRegistry();
+    registry.register(
+      createContractToolEntry({
+        name: "SampleTool",
+        handler: async (input) => JSON.stringify(input),
+      }),
+    );
+    const calls = Array.from({ length: 16 }, (_, index) => ({
+      id: `sample-${index}`,
+      name: "SampleTool",
+      input: { index, marker: "fixed-lightweight-sample" },
+    }));
+    const scheduler = new ToolScheduler({ maxConcurrency: 4 });
+    const schedule = scheduler.schedule(
+      calls.map((call) => ({ toolCallId: call.id as never, dependsOn: [] })),
+    );
+    let expectedHash: string | undefined;
+    const samples = [];
+    for (const enabled of [false, true]) {
+      const { logger, logs } = recordingStageLogger();
+      const executor = createToolExecutor({
+        registry,
+        logger: enabled ? logger : undefined,
+        maxConcurrency: 4,
+        sessionId: createSessionId("logger-sample"),
+        permissionService: new PermissionService(defaultPermissionConfig),
+        emitEvent: async () => {},
+      });
+      const durations: number[] = [];
+      let logCount = 0;
+      let logBytes = 0;
+      for (let sample = -3; sample < 11; sample++) {
+        logs.length = 0;
+        const startedAt = performance.now();
+        const iterator = executor.executeSchedule(calls, schedule);
+        let next = await iterator.next();
+        while (!next.done) next = await iterator.next();
+        const durationMs = performance.now() - startedAt;
+        const hash = createHash("sha256")
+          .update(
+            JSON.stringify(
+              next.value.map((result) => ({
+                id: result.toolCallId,
+                success: result.success,
+                output: result.modelContent,
+                bytes: result.serialization?.returnedBytes,
+                truncated: result.serialization?.truncated,
+              })),
+            ),
+          )
+          .digest("hex");
+        expectedHash ??= hash;
+        expect(hash).toBe(expectedHash);
+        if (sample >= 0) {
+          durations.push(durationMs);
+          logCount += logs.length;
+          logBytes += Buffer.byteLength(logs.map((log) => JSON.stringify(log)).join("\n"));
+        }
+      }
+      durations.sort((a, b) => a - b);
+      samples.push({
+        logger: enabled ? "memory-recording" : "absent",
+        warmup: 3,
+        samples: 11,
+        callsPerSample: calls.length,
+        resultSha256: expectedHash,
+        p50Ms: durations[5],
+        p95Ms: durations[10],
+        logCount,
+        logBytes,
+      });
+    }
+    process.stdout.write(`executor-observation-candidate-samples ${JSON.stringify(samples)}\n`);
+  });
+
+  it.each([false, true])(
+    "observes runtime preparation and preserves callback failure: %s",
+    async (fail) => {
+      const { logger, logs } = recordingStageLogger();
+      const registry = createToolRegistry();
+      const sessionId = createSessionId("runtime-tool-stage");
+      const traceContext = createRootTraceContext({ sessionId });
+      const handler = vi.fn(async () => "ok");
+      registry.register(createContractToolEntry({ name: "RuntimeTool", handler }));
+      const executor = createToolExecutor({
+        registry,
+        logger,
+        sessionId,
+        traceContext,
+        permissionService: new PermissionService(defaultPermissionConfig),
+        emitEvent: async () => {},
+      });
+      const runtime = {
+        registry,
+        executor,
+        logger,
+        rootTraceContext: traceContext,
+        config: {},
+        toolScheduler: new ToolScheduler(),
+        createEvent: (type: SessionEvent["type"], payload: unknown) => ({ type, payload }),
+        appendEvent: async () => {},
+      };
+      const calls = [{ id: "runtime-call", name: "RuntimeTool", input: {} }];
+      const schedule = await scheduleRuntimeTools.call(runtime as never, calls);
+      const error = new Error("private-callback-body");
+      const execution = executeRuntimeTools.call(runtime as never, calls, schedule, {
+        traceContext,
+        onBatchStart: async () => {
+          if (fail) throw error;
+        },
+      });
+      if (fail) await expect(execution).rejects.toBe(error);
+      else expect((await execution).results).toHaveLength(1);
+      const stages = logs.filter(
+        (log) => log.event === "runtime.tool.stage" && log.status !== "started",
+      );
+      expect(stages).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            stage: "schedule",
+            status: "completed",
+            traceId: traceContext.traceId,
+          }),
+          expect.objectContaining({
+            stage: "running_preparation",
+            status: fail ? "failed" : "completed",
+          }),
+          expect.objectContaining({ stage: "execute", status: fail ? "failed" : "completed" }),
+        ]),
+      );
+      expect(handler).toHaveBeenCalledTimes(fail ? 0 : 1);
+      expect(JSON.stringify(stages)).not.toContain(error.message);
+    },
+  );
+
+  it("keeps diagnostic logger exceptions out of execution", async () => {
+    const { logger } = recordingStageLogger();
+    logger.info = (_message, context) => {
+      if (
+        String(context?.event).startsWith("tool.execution.") ||
+        String(context?.event).startsWith("tool.schedule.")
+      )
+        throw new Error("logger failure");
+    };
+    const registry = createToolRegistry();
+    registry.register(createContractToolEntry({ name: "LoggerTool", handler: async () => "ok" }));
+    const executor = createToolExecutor({
+      registry,
+      logger,
+      sessionId: createSessionId("logger"),
+      permissionService: new PermissionService(defaultPermissionConfig),
+      emitEvent: async () => {},
+    });
+    const schedule = new ToolScheduler().schedule([
+      { toolCallId: "logger-call" as never, dependsOn: [] },
+    ]);
+    const iterator = executor.executeSchedule(
+      [{ id: "logger-call", name: "LoggerTool", input: {} }],
+      schedule,
+    );
+    let next = await iterator.next();
+    while (!next.done) next = await iterator.next();
+    expect(next.value[0]?.success).toBe(true);
+  });
+
+  it("observes overlapping schedules without imposing a global concurrency limit", async () => {
+    const { logger, logs } = recordingStageLogger();
+    const registry = createToolRegistry();
+    const release = Promise.withResolvers<void>();
+    const both = Promise.withResolvers<void>();
+    let active = 0;
+    registry.register(
+      createContractToolEntry({
+        name: "OverlapTool",
+        handler: async () => {
+          if (++active === 2) both.resolve();
+          await release.promise;
+          return "ok";
+        },
+      }),
+    );
+    const executor = createToolExecutor({
+      registry,
+      logger,
+      maxConcurrency: 1,
+      sessionId: createSessionId("overlap"),
+      permissionService: new PermissionService(defaultPermissionConfig),
+      emitEvent: async () => {},
+    });
+    const run = async (id: string) => {
+      const schedule = new ToolScheduler().schedule([{ toolCallId: id as never, dependsOn: [] }]);
+      const iterator = executor.executeSchedule([{ id, name: "OverlapTool", input: {} }], schedule);
+      let next = await iterator.next();
+      while (!next.done) next = await iterator.next();
+      return next.value;
+    };
+    const first = run("overlap-first");
+    const second = run("overlap-second");
+    try {
+      await both.promise;
+      expect(
+        logs
+          .filter((log) => log.event === "tool.schedule.dispatch")
+          .some((log) => log.globalActive === 2),
+      ).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await Promise.all([first, second]);
+    expect(logs.filter((log) => log.event === "tool.schedule.terminal")).toHaveLength(2);
+    expect(logs.filter((log) => log.event === "tool.schedule.terminal").at(-1)).toMatchObject({
+      globalActive: 0,
+      globalPeakActive: 2,
+    });
+  });
+});
 
 describe("ToolExecutor trace propagation", () => {
   it("preserves Skill metadata when the handler fails", async () => {
@@ -625,6 +1344,7 @@ describe("ToolExecutor trace propagation", () => {
     "turn-control",
     "hooks",
   ])("keeps the original batch barrier for ready-queue fallback: %s", async (reason) => {
+    const { logger, logs } = recordingStageLogger();
     const sessionId = createSessionId("queue-fallback");
     const turnId = createTurnId("queue-fallback-turn");
     const registry = createToolRegistry();
@@ -646,6 +1366,7 @@ describe("ToolExecutor trace propagation", () => {
     if (reason !== "missing-registry-entry") registry.register(entry);
     const executor = createToolExecutor({
       emitEvent: async () => {},
+      logger,
       hookRunner: reason === "hooks" ? createInMemoryHookRunner() : undefined,
       maxConcurrency: 2,
       permissionService: new PermissionService(defaultPermissionConfig),
@@ -704,6 +1425,16 @@ describe("ToolExecutor trace propagation", () => {
     while (!next.done) next = await iterator.next();
     expect(next.value.map((result) => result.toolCallId)).toEqual(ids);
     expect(started).toEqual(ids);
+    const fallback = logs.find((log) => log.event === "tool.schedule.mode");
+    expect(fallback).toMatchObject({
+      configuredMode: "readyQueue",
+      actualMode: "batch",
+      fallbackReason: reason.replaceAll("-", "_"),
+      maxConcurrency: 2,
+    });
+    expect(
+      logs.some((log) => log.event === "tool.schedule.barrier" && log.durationMs !== undefined),
+    ).toBe(true);
   });
 
   it.each(["failure", "timeout"] as const)(

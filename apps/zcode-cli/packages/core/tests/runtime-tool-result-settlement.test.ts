@@ -275,6 +275,84 @@ function pairedResults(messages: readonly ModelInputMessage[]) {
 }
 
 describe("runtime tool result settlement", () => {
+  it("closes persistence stages and the continuation tail with real correlated endpoints", async () => {
+    const fixture = createFixture();
+    await fixture.runtime.executeTurn("run tools");
+    const completed = fixture.logs.filter((log) => log.event === "runtime.pipeline.stage.finished");
+    for (const stage of [
+      "settlement.part",
+      "settlement.checkpoint",
+      "settlement.anchor",
+      "settlement.ledger",
+      "settlement.attachments",
+      "continuation.tail",
+    ]) {
+      const records = completed.filter((log) => log.stage === stage);
+      expect(records.length).toBeGreaterThan(0);
+      for (const record of records) {
+        expect(record).toMatchObject({
+          outcome: "completed",
+          traceId: expect.any(String),
+          spanId: expect.any(String),
+          parentSpanId: expect.any(String),
+          batchId: expect.any(String),
+          startedAt: expect.any(String),
+          endedAt: expect.any(String),
+          durationMs: expect.any(Number),
+        });
+      }
+    }
+    expect(pairedResults(fixture.requests[1]!).map((result) => result.content)).toEqual(OUTPUTS);
+  });
+
+  it("reports isolated usage write failures and skips unavailable stores truthfully", async () => {
+    const skipped = createFixture();
+    await skipped.runtime.executeTurn("run tools");
+    expect(
+      skipped.logs.filter(
+        (log) =>
+          log.stage === "settlement.usage" && log.event === "runtime.pipeline.stage.finished",
+      ),
+    ).toEqual(
+      CALL_IDS.map((toolCallId) => expect.objectContaining({ toolCallId, outcome: "skipped" })),
+    );
+
+    const failed = createFixture();
+    Object.assign(failed.store, {
+      recordModelUsage: async () => undefined,
+      upsertTurnUsage: async () => undefined,
+      upsertToolUsage: async () => {
+        throw new Error("injected usage storage failure");
+      },
+    });
+    await failed.runtime.executeTurn("run tools");
+    expect(
+      failed.logs.filter(
+        (log) =>
+          log.stage === "settlement.usage" && log.event === "runtime.pipeline.stage.finished",
+      ),
+    ).toEqual(
+      CALL_IDS.map((toolCallId) => expect.objectContaining({ toolCallId, outcome: "error" })),
+    );
+    expect(pairedResults(failed.requests[1]!).map((result) => result.content)).toEqual(OUTPUTS);
+  });
+
+  it("records a failed persistence stage without inventing later commits", async () => {
+    const fixture = createFixture({ failure: "part" });
+    await expect(fixture.runtime.executeTurn("run tools")).rejects.toBeDefined();
+    const stages = fixture.logs.filter((log) => log.event === "runtime.pipeline.stage.finished");
+    expect(stages).toContainEqual(
+      expect.objectContaining({
+        stage: "settlement.part",
+        outcome: "error",
+        toolCallId: CALL_IDS[1],
+      }),
+    );
+    expect(
+      stages.filter((log) => log.stage === "settlement.anchor").map((log) => log.toolCallId),
+    ).toEqual([CALL_IDS[0]]);
+    expect(stages.some((log) => log.stage === "continuation.tail")).toBe(false);
+  });
   it.each([undefined, "batch", "readyQueue"] as const)(
     "keeps result pairing and only replenishes runtime slots for %s scheduling",
     async (scheduling) => {

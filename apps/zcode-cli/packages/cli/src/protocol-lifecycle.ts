@@ -1,5 +1,5 @@
 import { PassThrough } from "node:stream";
-import { flushE2ECoverage } from "./shutdown.js";
+import { flushE2ECoverage, flushLocalLogs, reportLocalLogFlushTimeout } from "./shutdown.js";
 
 const PROTOCOL_SHUTDOWN_TIMEOUT_MS = 1_500;
 const PROTOCOL_INPUT_DRAIN_MS = 100;
@@ -14,6 +14,7 @@ export function createProtocolProcessLifecycle(
     stderr?: NodeJS.WritableStream;
     timeoutMs?: number;
     exitProcess?: (code: number) => void;
+    flushLogs?: () => Promise<void>;
   } = {},
 ) {
   const source = options.input ?? process.stdin;
@@ -27,6 +28,7 @@ export function createProtocolProcessLifecycle(
   let deadlineTimer: NodeJS.Timeout | undefined;
   let drainTimer: NodeJS.Timeout | undefined;
   let completion: Promise<void> | undefined;
+  let flushingLogs = false;
 
   const stop = (error?: Error, code = error ? 1 : 0) => {
     if (deadlineAt !== undefined) return;
@@ -37,7 +39,10 @@ export function createProtocolProcessLifecycle(
         (process.env.ZCODE_E2E_COVERAGE === "1" ? COVERAGE_FLUSH_ALLOWANCE_MS : 0);
     deadlineAt = Date.now() + timeoutMs;
     // 保持 ref：即使初始化 Promise 永不 settle、已经没有 IO，也必须交付终态。
-    deadlineTimer = setTimeout(() => exit(exitCode), timeoutMs);
+    deadlineTimer = setTimeout(() => {
+      if (flushingLogs) reportLocalLogFlushTimeout(stderr);
+      exit(exitCode);
+    }, timeoutMs);
     if (error) controller.abort(error);
     else
       drainTimer = setTimeout(
@@ -80,7 +85,15 @@ export function createProtocolProcessLifecycle(
         stop(code === 0 ? undefined : new Error("Protocol command failed"), code);
         if (drainTimer) clearTimeout(drainTimer);
         controller.abort(new Error("Protocol command completed"));
-        await Promise.all([flush(output), flush(stderr), flushE2ECoverage()]);
+        // stdout 的迟到 callback 还会入队最终摘要，必须先完成它再建立文件同步屏障。
+        await flush(output);
+        flushingLogs = true;
+        try {
+          await (options.flushLogs ?? flushLocalLogs)();
+        } finally {
+          flushingLogs = false;
+        }
+        await Promise.all([flush(stderr), flushE2ECoverage()]);
         if (deadlineTimer) clearTimeout(deadlineTimer);
         exit(exitCode);
       })();

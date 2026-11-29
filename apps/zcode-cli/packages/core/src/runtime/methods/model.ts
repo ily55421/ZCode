@@ -28,6 +28,7 @@ import type { RunModelTextRequestOptions, RuntimeModelTextResult } from "../type
 import type { AgentRuntimeInternal } from "../internal.js";
 import { modelRequestTokenLimitLogContext } from "./model-token-limits.js";
 import { createModelStreamingEventQueue } from "./model-streaming-event-queue.js";
+import { beginRuntimeStage, observeRuntimeStage } from "./usage-observability.js";
 import {
   createTextBlock,
   getOrCreateReasoningBlock,
@@ -100,14 +101,20 @@ export async function runModelTextRequest(
   });
   // 正常请求传递模型级 effective 预算，Compact 传递 min(effective, 20K) 的 summary
   // 任务预算；adapter 只做 provider 兼容映射，不再施加独立 global cap。
+  let latestPhysicalRequestId = projectedOptions.traceContext.requestId;
+  const currentRequestTrace = () => ({
+    ...projectedOptions.traceContext,
+    ...(latestPhysicalRequestId ? { requestId: latestPhysicalRequestId } : {}),
+  });
   using statusSink = this.createModelStatusSink(
     projectedOptions.traceContext,
     projectedOptions.events,
     {
       querySource: projectedOptions.querySource,
-      ...(projectedOptions.onModelNetworkStatus
-        ? { onStatus: projectedOptions.onModelNetworkStatus }
-        : {}),
+      onStatus: (event) => {
+        if (event.type === "model_request_started") latestPhysicalRequestId = event.requestId;
+        projectedOptions.onModelNetworkStatus?.(event);
+      },
       ...(projectedOptions.streamRecovery
         ? { streamRecovery: projectedOptions.streamRecovery }
         : {}),
@@ -216,6 +223,7 @@ export async function runModelTextRequest(
   const toolCalls: ModelToolCall[] = [];
   const toolCallIds = new Set<string>();
   const toolInputDeltaBuffers = new Map<ToolCallId, string>();
+  const toolInputStages = new Map<string, ReturnType<typeof beginRuntimeStage>>();
   const providerToolRounds: ProviderToolRound[] = [];
   const providerToolStartedAt = new Map<string, number>();
   let roundStartedAt = Date.now();
@@ -423,6 +431,12 @@ export async function runModelTextRequest(
         // 不从参数 delta 推测执行目标，也不为展示身份调整模型流或工具调度时序。
         case "tool_input_start": {
           const toolCallId = event.id as ToolCallId;
+          if (!toolInputStages.has(event.id)) {
+            toolInputStages.set(
+              event.id,
+              beginRuntimeStage(this, currentRequestTrace(), "model.tool_input", { toolCallId }),
+            );
+          }
           toolInputDeltaBuffers.delete(toolCallId);
           if (!toolBlockIndexById.has(event.id)) {
             toolBlockIndexById.set(event.id, allocateBlockIndex());
@@ -453,6 +467,8 @@ export async function runModelTextRequest(
         }
 
         case "tool_input_end": {
+          toolInputStages.get(event.id)?.();
+          toolInputStages.delete(event.id);
           await flushToolInputDelta(event.id as ToolCallId);
           this.logger?.debug("Model streaming tool input ended", {
             ...traceContextToLogContext(options.traceContext),
@@ -505,15 +521,23 @@ export async function runModelTextRequest(
             toolCallId: toolCall.id,
             toolName: toolCall.name,
           });
-          await enqueueStreamingEventAndDrain({
-            assistantMessageId: options.assistantMessageId,
-            delta: "",
-            done: false,
-            input: toolCall.input,
-            kind: "tool_call",
-            toolCallId: toolCall.id as ToolCallId,
-            toolName: toolCall.name,
-          });
+          await observeRuntimeStage(
+            this,
+            currentRequestTrace(),
+            "model.tool_call_drain",
+            () =>
+              enqueueStreamingEventAndDrain({
+                assistantMessageId: options.assistantMessageId,
+                delta: "",
+                done: false,
+                input: toolCall.input,
+                kind: "tool_call",
+                toolCallId: toolCall.id as ToolCallId,
+                toolName: toolCall.name,
+              }),
+            { toolCallId: toolCall.id },
+            options.abortSignal,
+          );
           options.onStreamToolCall?.(toolCall);
           if (toolCall.providerExecuted) {
             // 服务端已执行：收起当前轮并按流顺序落盘，卡片先显示为运行中，等结果事件补齐。
@@ -593,6 +617,12 @@ export async function runModelTextRequest(
       }
     }
   } catch (error) {
+    for (const finish of toolInputStages.values()) {
+      finish(options.abortSignal?.aborted ? "cancelled" : "error", {
+        closeReason: "stream_failed",
+      });
+    }
+    toolInputStages.clear();
     await streamingEventQueue.drain();
     // 失败或取消发生在服务端调用与结果之间时，卡片也要有终态；收口失败不能盖住原始错误。
     await settleUnfinishedProviderToolCards(
@@ -612,6 +642,13 @@ export async function runModelTextRequest(
     );
     throw error;
   }
+  // 原因：部分 provider 不发送 input_end；流已结束也必须收口，不能伪造参数完整完成。
+  for (const finish of toolInputStages.values()) {
+    finish(options.abortSignal?.aborted ? "cancelled" : "error", {
+      closeReason: "missing_input_end",
+    });
+  }
+  toolInputStages.clear();
   await streamingEventQueue.drain();
   if (
     await settleUnfinishedProviderToolCards(

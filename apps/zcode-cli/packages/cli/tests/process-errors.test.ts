@@ -4,6 +4,9 @@ import { once } from "node:events";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { Writable } from "node:stream";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseZCodeProcessDiagnostic } from "@zcode/shared/process-diagnostic";
 import { isProtocolServerInvocation } from "../src/arguments.js";
 import { interceptKnownRuntimeWarnings } from "../src/runtime-warnings.js";
@@ -184,10 +187,10 @@ test("serialization and stderr failures cannot escape the exception boundary", (
 
 const fixture = fileURLToPath(new URL("./fixtures/protocol-lifecycle-child.ts", import.meta.url));
 
-function startChild(mode = "serving", rejectionMode = "throw") {
+function startChild(mode = "serving", rejectionMode = "throw", logDir = "") {
   const child = spawn(
     process.execPath,
-    [`--unhandled-rejections=${rejectionMode}`, "--import", "tsx", fixture, mode],
+    [`--unhandled-rejections=${rejectionMode}`, "--import", "tsx", fixture, mode, logDir],
     { stdio: ["pipe", "pipe", "pipe"] },
   );
   const stdout: string[] = [];
@@ -212,6 +215,89 @@ function startChild(mode = "serving", rejectionMode = "throw") {
     }
   };
   return { child, stdout, stderr, exited, waitFor };
+}
+
+test(
+  "protocol 正常子进程退出刷新普通日志和 TTFT，stdout 仅含协议帧",
+  { timeout: 10_000 },
+  async (t) => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-exit-logs-"));
+    const probe = startChild("logging", "throw", logDir);
+    t.after(async () => {
+      probe.child.kill("SIGKILL");
+      await rm(logDir, { recursive: true, force: true });
+    });
+    await probe.waitFor("ready");
+    probe.child.stdin.end();
+    const [code, signal] = await probe.exited;
+    assert.equal(code, 0);
+    assert.equal(signal, null);
+    assert.deepEqual(probe.stdout, ["ready"]);
+    const [file] = await readdir(logDir);
+    const entries = (await readFile(join(logDir, file!), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      entries.map((entry) => entry.message),
+      ["ordinary", "ttft", "terminal", "last terminal"],
+    );
+  },
+);
+
+test(
+  "protocol 关闭先排空 stdout callback，最终 write summary 在退出前落盘",
+  { timeout: 10_000 },
+  async (t) => {
+    const logDir = await mkdtemp(join(tmpdir(), "zcode-late-write-logs-"));
+    const probe = startChild("logging-late-callback", "throw", logDir);
+    t.after(async () => {
+      probe.child.kill("SIGKILL");
+      await rm(logDir, { recursive: true, force: true });
+    });
+    await probe.waitFor("ready");
+    probe.child.stdin.end();
+    const [code, signal] = await probe.exited;
+    assert.equal(code, 0);
+    assert.equal(signal, null);
+    const [file] = await readdir(logDir);
+    const entries = (await readFile(join(logDir, file!), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((entry) => entry.event === "io.protocol.write.summary");
+    assert.equal(
+      entries.reduce((total, entry) => total + entry.context.writeCount, 0),
+      1,
+    );
+    assert.equal(
+      entries.reduce((total, entry) => total + entry.context.callbackCount, 0),
+      1,
+    );
+    assert.equal(entries.at(-1).context.pendingWrites, 0);
+  },
+);
+
+for (const mode of ["headless-logging-hung", "signal-logging-hung", "protocol-logging-hung"]) {
+  test(`${mode} 保留既有退出码与期限，输出安全超时诊断`, { timeout: 10_000 }, async (t) => {
+    const probe = startChild(mode);
+    t.after(() => probe.child.kill("SIGKILL"));
+    await probe.waitFor("ready");
+    const started = Date.now();
+    probe.child.stdin.end();
+    const [code, signal] = await probe.exited;
+    assert.equal(code, mode === "signal-logging-hung" ? 143 : 0);
+    assert.equal(signal, null);
+    assert.ok(Date.now() - started < 2_500);
+    const diagnostics = Buffer.concat(probe.stderr)
+      .toString()
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(diagnostics, [
+      { event: "logging.writer.flush_timeout", processId: probe.child.pid },
+    ]);
+  });
 }
 
 for (const rejectionMode of ["throw", "strict"]) {

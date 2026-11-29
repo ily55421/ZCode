@@ -1,9 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  createMessageId,
+  createPartId,
   createProjectId,
   createSessionId,
   createToolCallId,
@@ -16,10 +18,215 @@ import {
   queryAppUsageDetails,
 } from "../src/storage/session-store/repositories/usage.js";
 import { createSqliteSessionStore } from "../src/storage/index.js";
+import { createNodeLoggerFactory, flushLocalLogs } from "../src/logging/index.js";
+import { createRootTraceContext, runWithContextAsync } from "@zcode/contracts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 describe("upsertToolUsage", () => {
+  it("persists a safe actual SQLite write phase and preserves reopen/idempotency", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-sqlite-observation-"));
+    const logDir = join(root, "logs");
+    const dbPath = join(root, "private-database.sqlite");
+    const logger = createNodeLoggerFactory({ logDir }).createLogger("test.sqlite");
+    const trace = createRootTraceContext();
+    const store = await createSqliteSessionStore({ dbPath, logger });
+    try {
+      const record = {
+        id: "observed-write",
+        sessionID: createSessionId("observed-write"),
+        toolCallID: createToolCallId("observed-tool"),
+        toolName: "Read",
+        status: "completed" as const,
+        startedAt: 1,
+        traceID: trace.traceId,
+      };
+      // usage 保留真实外键约束；观测 fixture 也必须先创建所属 session。
+      await store.createSession({
+        id: record.sessionID,
+        projectID: createProjectId("observed-project"),
+        slug: "observed",
+        directory: root,
+        title: "private-title",
+        version: "1",
+      });
+      await runWithContextAsync(trace, async () => {
+        await store.upsertToolUsage(record);
+        await store.upsertToolUsage(record);
+      });
+      await store.close();
+      const db = new DatabaseSync(dbPath);
+      try {
+        expect(
+          db.prepare("select count(*) as count from tool_usage where id = ?").get(record.id),
+        ).toEqual({ count: 1 });
+      } finally {
+        db.close();
+      }
+      await expect(store.upsertToolUsage(record)).rejects.toBeDefined();
+      await flushLocalLogs();
+      const logs = (
+        await Promise.all(
+          (await readdir(logDir)).map((name) => readFile(join(logDir, name), "utf8")),
+        )
+      ).join("");
+      const phases = logs
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((entry) => entry.event === "io.sqlite.write");
+      expect(phases.filter((entry) => entry.status === "completed")).toHaveLength(2);
+      expect(phases.filter((entry) => entry.status === "failed")).toHaveLength(1);
+      expect(phases[0]).toMatchObject({
+        traceId: trace.traceId,
+        toolCallId: record.toolCallID,
+        context: { operation: "tool_usage", recordCount: 1 },
+      });
+      for (const phase of phases) {
+        expect(phase.durationMs).toBeGreaterThanOrEqual(0);
+        expect(Date.parse(phase.context.endedAt)).toBeGreaterThanOrEqual(
+          Date.parse(phase.context.startedAt),
+        );
+      }
+      expect(logs).not.toContain("private-database");
+    } finally {
+      try {
+        store.close();
+      } catch {
+        /* 已关闭的成功路径无需再次关闭 */
+      }
+      await flushLocalLogs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+  it("observes committed and rolled back message transactions without content", async () => {
+    const root = await mkdtemp(join(tmpdir(), "zcode-message-observation-"));
+    const logDir = join(root, "logs");
+    const dbPath = join(root, "private-message.sqlite");
+    const store = await createSqliteSessionStore({
+      dbPath,
+      logger: createNodeLoggerFactory({ logDir }).createLogger("test.sqlite"),
+    });
+    const sessionID = createSessionId("message-owner");
+    const messageID = createMessageId("message-observed");
+    const trace = createRootTraceContext({ attributes: { private: "private-attribute" } });
+    try {
+      await store.createSession({
+        id: sessionID,
+        projectID: createProjectId("message-project"),
+        slug: "observed",
+        directory: root,
+        title: "private-title",
+        version: "1",
+      });
+      const info = {
+        id: messageID,
+        sessionID,
+        role: "user" as const,
+        time: { created: 1 },
+        agent: "build",
+      };
+      const part = {
+        id: createPartId("part-observed"),
+        sessionID,
+        messageID,
+        type: "text" as const,
+        text: "private-message-body",
+      };
+      await runWithContextAsync(trace, async () => {
+        await store.saveMessage(info);
+        await store.savePart(part);
+        await store.commitMessageBundle!({ sessionID, messages: [{ info, parts: [part] }] });
+        // BigInt 在事务内序列化失败，前面写入的 message 也必须随原事务回滚。
+        await expect(
+          store.commitMessageBundle!({
+            sessionID,
+            messages: [
+              {
+                info: { ...info, id: createMessageId("rolled-back") },
+                parts: [
+                  {
+                    ...part,
+                    id: createPartId("invalid-part"),
+                    messageID: createMessageId("rolled-back"),
+                    metadata: { invalid: 1n },
+                  },
+                ],
+              },
+            ],
+          }),
+        ).rejects.toThrow(/BigInt/);
+      });
+      store.close();
+      const db = new DatabaseSync(dbPath);
+      try {
+        expect(db.prepare("select count(*) as count from message").get()).toEqual({ count: 1 });
+      } finally {
+        db.close();
+      }
+      await flushLocalLogs();
+      const logs = (
+        await Promise.all(
+          (await readdir(logDir)).map((name) => readFile(join(logDir, name), "utf8")),
+        )
+      ).join("");
+      const phases = logs
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((entry) => entry.event === "io.sqlite.write");
+      expect(phases.map((entry) => [entry.context.operation, entry.status])).toEqual([
+        ["message", "completed"],
+        ["part", "completed"],
+        ["message_bundle", "completed"],
+        ["message_bundle", "failed"],
+      ]);
+      expect(phases.every((entry) => entry.traceId === trace.traceId)).toBe(true);
+      expect(logs).not.toContain("private-");
+    } finally {
+      try {
+        store.close();
+      } catch {
+        /* 成功路径已关闭 */
+      }
+      await flushLocalLogs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves SQLite writes and original failures when the logger throws", async () => {
+    const fail = () => {
+      throw new Error("logger failed");
+    };
+    const logger = { info: fail, debug: fail, warn: fail, error: fail, child: () => logger };
+    const store = await createSqliteSessionStore({ dbPath: ":memory:", logger });
+    const sessionID = createSessionId("logger-owner");
+    await store.createSession({
+      id: sessionID,
+      projectID: createProjectId("logger-project"),
+      slug: "observed",
+      directory: tmpdir(),
+      title: "observed",
+      version: "1",
+    });
+    const record = {
+      id: "logger-write",
+      sessionID,
+      toolCallID: createToolCallId("logger-tool"),
+      toolName: "Read",
+      status: "completed" as const,
+      startedAt: 1,
+    };
+    try {
+      await expect(store.upsertToolUsage(record)).resolves.toBeUndefined();
+      await expect(
+        store.upsertToolUsage({ ...record, sessionID: createSessionId("missing-owner") }),
+      ).rejects.toMatchObject({ code: "ERR_SQLITE_ERROR" });
+    } finally {
+      store.close();
+    }
+  });
+
   it("keeps the earliest coherent observed-output pair, approval facts, and unique counts", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-tool-usage-merge-"));
     const dbPath = join(root, "session.sqlite");

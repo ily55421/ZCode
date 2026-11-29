@@ -65,7 +65,7 @@ import {
   repairReasoningHistoryAfterRejection,
   thinkingSignatureRejectionEvidence,
 } from "./reasoning-history-normalization.js";
-import { admitAttempt, type AttemptAdmission } from "./request-admission.js";
+import { admitAttempt, startModelStage, type AttemptAdmission } from "./request-admission.js";
 import {
   retryAttemptLoopContinues,
   retryBudgetAllows,
@@ -140,6 +140,12 @@ export async function runGenerateText(input: {
         model: { providerId: String(resolved.providerId), modelId: String(resolved.modelId) },
         signal: input.request.abortSignal,
         ...admissionWaitPublishers(statusContext, attempt, statusPublishOptions(input)),
+        observation: {
+          logger: input.logger,
+          context: statusContext,
+          attempt,
+          trace: input.request.traceContext,
+        },
       });
     } catch (admitError) {
       const admitFailure = classifyModelFailure(admitError, input.request.abortSignal);
@@ -167,6 +173,13 @@ export async function runGenerateText(input: {
       });
     }
 
+    const finishSetup = startModelStage(
+      input.logger,
+      statusContext,
+      "setup",
+      attempt,
+      input.request.traceContext,
+    );
     try {
       resolved = await resolveModelForAttempt({
         attempt,
@@ -205,6 +218,7 @@ export async function runGenerateText(input: {
       // generateText promise，导致 runtime 已 Stop，goal verifier 仍要等上游自然返回才收口。
       // adapter 是本地取消契约边界：signal 一旦 abort 就立即拒绝，迟到 provider 结果只丢弃。
       const pendingResult = input.runtime.generateText(options);
+      finishSetup("completed");
       // options 构造成功不等于 runtime 已接受请求；同步 setup 异常会在调用点直接抛出。
       // 只有 generateText 调用返回 pending promise 后才进入 response 归因边界，避免把本地 setup 记成 provider。
       requestInvocationCompleted = true;
@@ -364,6 +378,7 @@ export async function runGenerateText(input: {
         ...(signatureRepairAttempted ? { signedReasoningReset: true } : {}),
       };
     } catch (error) {
+      finishSetup(input.request.abortSignal?.aborted ? "cancelled" : "failed");
       // 合并后鉴权解析进入 attempt try；与 stream 一致保留网络前凭据缺失的类型化错误。
       if (
         error instanceof ModelProtocolError &&

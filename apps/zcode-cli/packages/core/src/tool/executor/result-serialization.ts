@@ -102,7 +102,8 @@ export async function serializeOutput(
     (originalBytes > maxModelBytes || exceedsCharacterBudget) &&
     effectiveBudget.artifact?.enabled === true &&
     effectiveBudget.strategy === "artifact";
-  const artifactWriteStartedAt = shouldPersistArtifact && deps.artifactStore ? Date.now() : undefined;
+  const artifactWriteStartedAt =
+    shouldPersistArtifact && deps.artifactStore ? performance.now() : undefined;
   const artifact = shouldPersistArtifact
     ? await tryWriteToolArtifact(
         deps,
@@ -118,7 +119,7 @@ export async function serializeOutput(
   const artifactWriteMs =
     artifactWriteStartedAt === undefined
       ? undefined
-      : Math.max(0, Date.now() - artifactWriteStartedAt);
+      : Math.max(0, performance.now() - artifactWriteStartedAt);
   const resolvedArtifactPath = artifact?.path ?? artifact?.uri ?? artifactPath;
 
   if (

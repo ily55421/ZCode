@@ -7,6 +7,7 @@ import {
   type TraceContext,
   type TurnId,
 } from "@zcode/contracts";
+import { publishBackgroundTaskEvent } from "./telemetry.js";
 import { isSubagentDispatchToolName } from "../compat.js";
 import type { ExecutableToolCall } from "../types.js";
 import type { ToolExecutorDeps } from "./types.js";
@@ -131,6 +132,7 @@ export class BackgroundTaskTracker {
       module: "core.tool.executor",
       startedEventSkipped: settledLocalAgent,
       taskId,
+      toolCallId: toolCall.id,
       toolName: toolCall.name,
     });
 
@@ -141,6 +143,7 @@ export class BackgroundTaskTracker {
         module: "core.tool.executor",
         reason: "missing_snapshot_source",
         taskId,
+        toolCallId: toolCall.id,
         toolName: toolCall.name,
       });
       updateRuntimeBackgroundTask(this.deps, toolCall, taskId, "lost");
@@ -197,6 +200,7 @@ export class BackgroundTaskTracker {
           event: "background_task.subagent_bash.max_runtime_exceeded",
           module: "core.tool.executor",
           taskId,
+          toolCallId: toolCall.id,
           toolName: toolCall.name,
         });
         void Promise.resolve(this.deps.executionPort?.cancelBackgroundTask?.(taskId)).catch(
@@ -207,6 +211,7 @@ export class BackgroundTaskTracker {
               event: "background_task.subagent_bash.cancel_failed",
               module: "core.tool.executor",
               taskId,
+              toolCallId: toolCall.id,
               toolName: toolCall.name,
             });
           },
@@ -241,6 +246,7 @@ export class BackgroundTaskTracker {
             module: "core.tool.executor",
             reason: "snapshot_missing",
             taskId,
+            toolCallId: toolCall.id,
             toolName: toolCall.name,
           });
           updateRuntimeBackgroundTask(this.deps, toolCall, taskId, "lost");
@@ -281,6 +287,7 @@ export class BackgroundTaskTracker {
               event: "background_task.tracking.notification_already_handled",
               module: "core.tool.executor",
               taskId,
+              toolCallId: toolCall.id,
               toolName: toolCall.name,
             },
           );
@@ -297,7 +304,6 @@ export class BackgroundTaskTracker {
           taskStatus: snapshot.status,
           toolName: toolCall.name,
           // 与 Bash 前台 `tool.bash.process.*` 日志同一组字段，便于用 pid 对回系统侧记录。
-          toolCallId: toolCall.id,
           ...(toolCall.name === "Bash"
             ? backgroundExecutionLogFields(snapshot as BackgroundExecutionSnapshot)
             : {}),
@@ -389,16 +395,7 @@ export class BackgroundTaskTracker {
     traceContext: TraceContext,
     turnId: TurnId | undefined,
   ): Promise<void> {
-    await this.deps.emitEvent({
-      id: crypto.randomUUID() as any,
-      sessionId: this.deps.sessionId,
-      turnId,
-      type,
-      timestamp: new Date(),
-      traceId: traceContext.traceId,
-      sequenceNumber: 0,
-      payload,
-    });
+    return publishBackgroundTaskEvent(this.deps, type, payload, traceContext, turnId);
   }
 
   private backgroundTaskPayload(

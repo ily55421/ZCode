@@ -10,7 +10,7 @@ import type { ExecutableToolCall, ToolEntry, ToolExecutionResult } from "../type
 import { createErrorResult } from "./errors.js";
 import { emitToolCallError } from "./events.js";
 import type { ToolExecuteOptions, ToolExecutorDeps } from "./types.js";
-import { elapsedMsSince } from "../handlers/tool-perf.js";
+import { elapsedToolMs as elapsedMsSince } from "./telemetry.js";
 
 /** 空名不查表，走 registry-miss 生命周期；查表与报错共用这一个判定。 */
 export function isEmptyToolName(toolName: string): boolean {

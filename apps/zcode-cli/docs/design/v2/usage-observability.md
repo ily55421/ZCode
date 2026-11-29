@@ -108,6 +108,14 @@ All writes must use trace/session/turn identifiers already present in the runtim
 Statistics rows must not store full prompts, full tool input/output, secrets, tokens, cookies, or
 private file contents.
 
+## Full-chain local diagnostics (2026-11-29)
+
+JSONL is the detailed stage diagnostic index, while SQLite remains the canonical usage aggregate. This change adds no span table, retention change, UI protocol, or external exporter. Reuse trace/session/turn/step/logical/request/batch/tool-call correlation; unavailable links are omitted, never inferred. Actual storage completion, event publication, protocol write and remote consumption remain different boundaries.
+
+Stage records cover admission, model attempts, tool assembly/drain, queue/dispatch, executor/adapter phases, event-store/durable/usage/sinks, result settlement, post-settlement tail and next request preparation. Monotonic durations and wall-clock endpoints are recorded without redefining existing duration fields. Usage-write failure remains business-isolated but is visible as a failed storage phase; a completed settlement does not imply successful usage persistence if the existing isolated writer failed.
+
+Acceptance requires real JSONL flush and SQLite close/reopen checks, not only in-memory event assertions. Repeated lifecycle events must not duplicate usage; no output or permission evidence remains unknown. Disk failures, overflow and unclosed stages must be diagnosable. Full inputs, commands, results, secrets and private file contents never become monitoring fields.
+
 ## First-batch data quality and correlation (2026-11-29)
 
 Status: implemented and verified with targeted regressions and direct package gates; aggregate
