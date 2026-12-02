@@ -17,7 +17,7 @@ import {
   RequestSecurityWorkspaceBridge,
   setRequestSecurityReporter,
 } from "@/request-security-edition/index.js";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LucideProvider, RefreshCw } from "lucide-react";
 import {
   APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL,
@@ -50,7 +50,7 @@ import { useTokenRefresh } from "@/hooks/useTokenRefresh.js";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { SSHDialog } from "@/SSHDialog.js";
-import { SettingsPage } from "@/SettingsPage.js";
+import { DeferredSettingsPage } from "@/root/WorkspaceSettingsLayer.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { CodingPlanUpgradeDialogProvider } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { RewardsProvider } from "@/rewards/RewardsProvider.js";
@@ -1581,7 +1581,7 @@ function RootInner({
           variant="panel"
           className="h-full"
         >
-          <SettingsPage {...settingsLayerProps} />
+          <DeferredSettingsPage {...settingsLayerProps} />
         </ScopedErrorBoundary>
         {onboardingDialog}
       </RootShell>
@@ -1637,7 +1637,7 @@ function RootInner({
               variant="panel"
               className="h-full"
             >
-              <SettingsPage {...settingsLayerProps} />
+              <DeferredSettingsPage {...settingsLayerProps} />
             </ScopedErrorBoundary>
           ) : null
         ) : (

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  TID_SETTINGS_BACK_BUTTON,
   TID_SETTINGS_PAGE,
   TID_SETTINGS_SECTION_NAV,
   TID_TASK_SETTINGS_BUTTON,
@@ -61,20 +62,67 @@ async function expectLocated(id: string) {
   );
 }
 
+async function watchSettingsPageModule() {
+  const url = await browser.getUrl();
+  const puppeteer = await browser.getPuppeteer();
+  const renderer = (await puppeteer.pages()).find((candidate) => candidate.url() === url);
+  if (!renderer) throw new Error("没有找到设置页测试所属窗口");
+  const session = await renderer.createCDPSession();
+  const parsed: string[] = [];
+  const requests: string[] = [];
+  const isSettingsModule = (value: string) => /\/SettingsPage-[^/]+\.js(?:$|\?)/u.test(value);
+  // Electron 的 file:// 资源不保证进入 Resource Timing；CDP 同时核对已有模块与后续请求。
+  session.on("Debugger.scriptParsed", ({ url: scriptUrl }) => {
+    if (isSettingsModule(scriptUrl)) parsed.push(scriptUrl);
+  });
+  session.on("Network.requestWillBeSent", ({ request }) => {
+    if (isSettingsModule(request.url)) requests.push(request.url);
+  });
+  try {
+    await session.send("Network.enable");
+    // enable 会补发已解析的脚本，首次打开前的断言也能挡住静态导入回归。
+    await session.send("Debugger.enable");
+  } catch (error) {
+    await session.detach();
+    throw error;
+  }
+  return { parsed, requests, dispose: () => session.detach() };
+}
+
 describe("设置项模糊搜索", () => {
   before(async () => {
     await prepareV4ConversationE2E({ skipProvider: true });
     await setPresentation("zai-light", "zh-CN");
-    await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON);
-    await page().waitForDisplayed();
-    await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
   });
   after(async () => {
     await browser.electron.restoreAllMocks();
     await clearAppData();
   });
 
-  it("SS01：搜索具体设置名称、拼音、英文与说明，显示所属分类", async () => {
+  it("SS01：搜索具体设置名称、拼音、英文与说明，显示所属分类", async function () {
+    this.timeout(60_000);
+    expect(await page().isExisting()).toBe(false);
+    const modules = await watchSettingsPageModule();
+    try {
+      expect(modules.parsed).toEqual([]);
+      expect(modules.requests).toEqual([]);
+      await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON);
+      await page().waitForDisplayed({ timeout: 20_000 });
+      await browser.waitUntil(() => modules.requests.length > 0 && modules.parsed.length > 0, {
+        timeout: 10_000,
+        timeoutMsg: "首次打开设置页未观察到 SettingsPage 异步模块请求与解析",
+      });
+      const firstLoad = { parsed: [...modules.parsed], requests: [...modules.requests] };
+
+      await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
+      await page().waitForDisplayed({ reverse: true, timeout: 15_000 });
+      await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON);
+      await page().waitForDisplayed({ timeout: 15_000 });
+      expect({ parsed: modules.parsed, requests: modules.requests }).toEqual(firstLoad);
+    } finally {
+      await modules.dispose();
+    }
+    await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
     await openSearch();
     for (const query of [
       "通知声",

@@ -1578,6 +1578,9 @@ Browser use 虽由 `js` REPL 驱动，但其 capability manifest、模型文档�
   SEA 工具准备、broker 鉴权、argv 与退出合同，禁止把插件参数当作 Agent 配置参数。
 - MCP server 的 JS schema、结果元数据和 browser broker 协议经各自公共子入口导入，
   不求值 contracts/shared 总入口；保持原 schema 与协议实现，不复制轻量版校验。
+- 该约束也覆盖 plugin-host 的 shutdown → logging 依赖链；日志级别与运行时环境必须经
+  `@zcode/contracts/logging`、`@zcode/shared/runtime-env` 子入口取得。入口回归需同时运行 Node
+  与压缩 desktop bundle，防止静态日志依赖再次提前求值完整 Agent 依赖图。
 - MCP tool call 必须把 session/turn/trace 放入 request `_meta`；browser bridge 必须经当前 session 的
   受认证本机 IPC broker 回到 `BrowserControlPort`。禁止 MCP child 直接引用 desktop/main/runtime 具体实现，
   也禁止按 cwd/workspacePath 猜 session 身份。

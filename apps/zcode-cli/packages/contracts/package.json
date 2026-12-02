@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./logging": {
+      "types": "./dist/logging/logger.d.ts",
+      "import": "./dist/logging/logger.js"
+    },
     "./browser-control": {
       "types": "./dist/interfaces/browser-control.port.d.ts",
       "import": "./dist/interfaces/browser-control.port.js"

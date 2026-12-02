@@ -224,6 +224,7 @@ ZCode app-server `session/new` 至少记录：
 - `bootstrap` 创建 logger factory、root trace context，并注入 runtime。
 - `core` 只记录领域事件和调用 logger/tracer port，不直接读取环境变量、文件系统或 console。
 - CLI/TUI/SDK 负责展示 `traceId`，不直接拼接底层日志格式。
+- 日志合同通过 `@zcode/contracts/logging` 公开现有 `LogLevel`、`LogLevelName` 和 logger 类型；logging adapter 的运行时环境判定通过 `@zcode/shared/runtime-env` 导入。CLI shutdown 等轻量启动路径不得经日志适配器求值 contracts/shared 总入口，仍复用同一日志队列、脱敏与刷新实现。`plugin-host-entry.test.mjs` 必须在未压缩与桌面压缩 bundle 中验证该边界。
 
 ## 环境变量
 

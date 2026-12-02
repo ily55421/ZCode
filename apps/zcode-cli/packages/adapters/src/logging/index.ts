@@ -6,9 +6,16 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { LogContext, LogEntry, Logger, LoggerFactory, LogRedactor } from "@zcode/contracts";
-import { LogLevel, LogLevelName } from "@zcode/contracts";
-import { ZCODE_RUNTIME_ENV_KEY, normalizeZCodeRuntimeEnv } from "@zcode/shared";
+import type {
+  LogContext,
+  LogEntry,
+  Logger,
+  LoggerFactory,
+  LogRedactor,
+} from "@zcode/contracts/logging";
+// shutdown 会被 plugin-host 静态导入；总入口会提前求值完整 Agent 依赖，破坏轻量启动边界。
+import { LogLevel, LogLevelName } from "@zcode/contracts/logging";
+import { ZCODE_RUNTIME_ENV_KEY, normalizeZCodeRuntimeEnv } from "@zcode/shared/runtime-env";
 import {
   formatLocalLogDate,
   scheduleLogRetentionCleanup as scheduleRetentionCleanup,

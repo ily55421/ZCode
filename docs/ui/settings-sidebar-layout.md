@@ -38,6 +38,14 @@
 | SS03 | 宽桌面、窄桌面、390px Web CSS 条件，中英文和 Zai Light / Dark 的入口、搜索、结果、定位可见且无横向溢出                              | covered，pending review |
 | SS04 | 定位后约 2 秒移除高亮但保留焦点和位置；高亮期间再次选择同一项时重新计时，旧轮次不得提前清除新高亮                                   | covered，pending review |
 
+### 设置页按需加载（2026-12）
+
+`SettingsPage` 仍是设置值与导航的唯一 UI owner。Root 与 workspace overlay 共用 `DeferredSettingsPage`：没有进入设置时不静态导入设置页模块；首次打开在原覆盖层中显示可访问的 loading 状态，加载完成后使用原 `ServiceProvider`、`SettingsPage`、error boundary 与导航。关闭时仍卸载页面实例，保留原表单和监听器生命周期；浏览器模块缓存负责后续重开不重复下载。
+
+不改变设置/模型服务 owner、workspace identity、desktop continuous 或 mobile replayable 语义；不调整 MCP pool lease、插件连接与 session/workspace 隔离。冷启动是否受益以生产 HTML modulepreload/静态 import 图对比；内存变化以运行中 Renderer memory measurement 为准，不能以 SettingsPage 源码体积推算。
+
+沿用 `packages/desktop/test/e2e/settings/general/settings-navigation-search.test.ts` 的 SS01–SS04，不新增正式用例编号。SS01 增加设置页按需加载断言：普通 workspace 尚未请求 SettingsPage 模块，首次打开后观察到该模块请求，关闭后重开不重复请求；原搜索断言继续执行。生产构建还需确认 SettingsPage 来源不在 `index.html` 的静态 modulepreload 图中。本次追加断言当前待验证；历史通过记录只覆盖当时断言。
+
 用例：`packages/desktop/test/e2e/settings/general/settings-navigation-search.test.ts`。真实 Windows/Linux 和手机实机另列验证，不把 CSS 平台模拟视为实机覆盖。2026-11-10 已人工复核并转正；两轮正式回放证据见[转正清单](../testing/e2e-business-scenarios.md#2026-11-10-人工复核与转正回放)，未新增 Docker/三平台 CI 准入。
 
 验收记录（2026-11-09）：macOS Electron 离线回放 SS01–SS03 通过（3/3），证据：`packages/desktop/.e2e-artifacts/desktop-e2e-20261109081139737-p93950-33ccf68a27f3d9c9`。SS02 从空查询枚举当时可见的全部固定设置项，逐项点击并检查真实行的焦点、高亮和可见位置。SS03 覆盖 1200px / 600px 桌面及 390px Web CSS 条件、中英文、Zai Light / Dark，共 12 组截图；没有运行 Windows/Linux 原生端和手机实机。首次采集模式运行因缺少模型地址停在 before hook，未执行产品断言；上述通过记录来自显式离线回放模式。

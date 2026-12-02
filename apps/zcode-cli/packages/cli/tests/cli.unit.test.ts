@@ -4513,7 +4513,8 @@ test("plugin host stays alive past the one-shot CLI watchdog deadline", async ()
   const root = await mkdtemp(join(tmpdir(), "zcode-cli-plugin-host-lifetime-"));
   const serverPath = join(root, "server.mjs");
   const cliEntryPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-  const tsxLoaderPath = fileURLToPath(import.meta.resolve("tsx"));
+  // --import 必须保留 file:// URL；Windows 盘符路径会被 ESM loader 当作未知协议。
+  const tsxLoaderPath = import.meta.resolve("tsx");
   let child: ReturnType<typeof spawn> | undefined;
 
   try {
@@ -4584,7 +4585,7 @@ test("failed plugin host still exits when initialization leaves stdin active", a
   const root = await mkdtemp(join(tmpdir(), "zcode-cli-plugin-host-failure-"));
   const serverPath = join(root, "server.mjs");
   const cliEntryPath = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-  const tsxLoaderPath = fileURLToPath(import.meta.resolve("tsx"));
+  const tsxLoaderPath = import.meta.resolve("tsx");
   let child: ReturnType<typeof spawn> | undefined;
   let stderr = "";
 
@@ -7164,7 +7165,7 @@ test("storage-migrate real entrypoint honors an isolated custom database and rej
   const directory = await mkdtemp(join(tmpdir(), "zcode-cli-storage-migration-"));
   const database = join(directory, "custom storage", "sessions.sqlite");
   const cliEntry = fileURLToPath(new URL("../src/main.ts", import.meta.url));
-  const tsxLoader = fileURLToPath(import.meta.resolve("tsx"));
+  const tsxLoader = import.meta.resolve("tsx");
   const invoke = async () => {
     const child = spawn(process.execPath, ["--import", tsxLoader, cliEntry, "storage-migrate"], {
       cwd: directory,

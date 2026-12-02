@@ -188,16 +188,63 @@ workspace/session 数据，至少各跑 3 次改前/改后冷启动，报告中�
 和数据库 clone，按 baseline/optimized 交替执行各 5 次；未清空操作系统文件缓存，因此这里的“冷启动”
 指冷进程启动，不把不可控的整机冷缓存作为前提。
 
-| 指标 | 改前中位数 | 改后中位数 | 变化 |
-| --- | ---: | ---: | ---: |
-| T0 到输入框可用（T6） | 5,441ms | 3,249ms | -2,193ms（快 40.3%） |
-| Local Host 初始化 | 2,707ms | 17ms | -2,690ms（快 99.4%） |
-| React commit 后 startup gate | 3,278ms | 579ms | -2,699ms（快 82.3%） |
+| 指标                         | 改前中位数 | 改后中位数 |                 变化 |
+| ---------------------------- | ---------: | ---------: | -------------------: |
+| T0 到输入框可用（T6）        |    5,441ms |    3,249ms | -2,193ms（快 40.3%） |
+| Local Host 初始化            |    2,707ms |       17ms | -2,690ms（快 99.4%） |
+| React commit 后 startup gate |    3,278ms |      579ms | -2,699ms（快 82.3%） |
 
 新的单次异步 login shell snapshot 本身中位数仍约 `1,626ms`，但它在 Main 模块初始化时启动，和
 Electron ready、窗口及 renderer 加载重叠；5 轮中都在 Local Host 创建前完成，所以不再进入 Host
 关键路径。Host 阶段减少量不会一比一转化为 T6 减少量，因为 Agent/provider 就绪与 renderer 加载
 原本存在部分并行；最终以 T6 的 `2,193ms` 中位数改善作为用户可感知结论。
+
+## P1：Settings 页面按需加载
+
+Settings 是低频入口且组件树较大；桌面主 Renderer 启动时不应为未打开的设置页下载、解析并保留其模块图。
+
+目标行为：
+
+- Root 与 workspace settings overlay 共用一个稳定的 `React.lazy` 加载边界；启动 shell、登录页、普通 workspace 首屏均不静态导入 `SettingsPage`。
+- 首次打开 Settings 时才请求设置页 chunk；加载期间在设置覆盖层内显示主题一致、可访问的 loading 状态。chunk 加载失败沿用当前 Settings error boundary。
+- Settings 关闭后卸载页面实例以保持既有表单/服务生命周期，但浏览器模块缓存保留已加载 chunk；再次打开不重复下载模块。
+- 不改变设置导航意图、最近分区、settings service owner、workspace `ServiceProvider`、底层 workspace mounted + inert 隔离，也不把设置状态移入 Root。
+- 不改变 `desktop-continuous`、Web/mobile remote 或 Local Host 启动门禁；该优化只影响首次打开 Settings 前的 Renderer 模块/内存，不处理仍有 session lease 的 MCP 子进程。
+
+验收：
+
+1. 生产 Renderer 构建中 `SettingsPage` 成为独立异步 chunk；入口静态依赖图不包含该模块。
+2. 冷启动进入 workspace 时 Settings chunk 尚未加载；首次打开设置页成功渲染既有页面，搜索/导航和 workspace overlay 行为不变。
+3. 关闭并再次打开 Settings 后页面可立即恢复，导航语义正确，不新增第二个设置状态 owner。
+4. 对比同版本生产构建下初始入口 JS 传输量与主 renderer 常驻内存；报告前后测量值，不以源码文件大小替代 bundle 或运行时内存数据。
+
+本方案不回收活跃 MCP 连接、不合并 plugin host，也不调整 session/workspace 隔离。此类进程生命周期变化须以 pool owner 归零、后台工作与取消合同的单独验证为前提。
+
+### 实施记录
+
+- 2026-12-02 已实现：Root 与 workspace overlay 共用 `DeferredSettingsPage`；关闭时仍卸载页面实例，重开复用模块缓存。
+- 同源码 4.0.5 production Renderer 静态依赖图：首屏 JS 文件字节合计从 `12,453,234` 降至 `12,021,873`，减少 `431,361 bytes`（约 `421 KiB / 3.46%`）；这些文件分别 gzip 后合计从 `3,391,827` 降至 `3,300,477 bytes`。这是构建文件口径，不是实际网络传输量或进程内存。
+- HTML modulepreload 从 333 降至 331，静态 JS 文件从 334 降至 332；`SettingsPage-C51TSo60.js`（`466,142 bytes`）未进入初始静态依赖图。
+- 设置搜索 Electron E2E 的 SS01–SS04 全部通过；SS01 使用独立 CDP 会话验证首次打开前模块未解析、打开时请求并解析、关闭重开不再请求或解析。原 Resource Timing 断言在 `file://` 下未观察到模块请求，不能作为该环境的加载证据。
+- 未测：Renderer 实际常驻内存、打开设置前后的内存增量，以及本轮改动对整机 T6 的影响；不从 bundle 字节数推算内存或启动毫秒数。
+
+### 插件宿主日志依赖回归（2026-12-02）
+
+现有 `plugin-host-entry.test.mjs` 在修复前报 `AGENT_ENTRY_EVALUATED`：CLI main 虽已在通用 Agent runner 导入前分流，静态 `shutdown → logging` 路径仍经 contracts/shared 总入口提前求值完整依赖图。修复为 logging adapter 只经 `@zcode/contracts/logging` 和 `@zcode/shared/runtime-env` 取得既有实现，不改变日志级别、队列、脱敏、刷新、插件权限或连接生命周期。
+
+Windows 对照使用同一份 4.0.5 源码、Node `v24.22.1` 的真实 `process.execPath`、相同 `build:desktop-agent` 压缩配置与最小常驻插件。插件只报告就绪并保持 stdin 存活；每版先预热一次，再交替顺序启动各 5 次，每次就绪后在约 1、2、3 秒采样，以末次样本跨启动取中位数。插件通过 stdin EOF 正常退出，未回收任何活跃用户插件。Node 版本与仓库期望的 `24.14.0` 不同，前后测试保持一致。
+
+| 指标                   | 修复前中位数 | 修复后中位数 |              下降 |
+| ---------------------- | -----------: | -----------: | ----------------: |
+| working set            |    171.2 MiB |     99.5 MiB | 71.7 MiB（41.9%） |
+| private bytes          |    172.0 MiB |     76.5 MiB | 95.5 MiB（55.5%） |
+| 进程创建到最小插件就绪 |     592.3 ms |     412.1 ms | 180.2 ms（30.4%） |
+
+前后 bundle 分别为 `15,874,374` 与 `15,874,376 bytes`，该收益来自求值边界而不是体积减少。SHA-256 分别为 `986D376C1FF0BAE69F0AA4DABB2531F7826C62344AB81013FE0D657604E3E420`、`671309BEC1D22F35D42AEB7209C26F6A7F09B8D49311ED01B92F77BA1F9B9F5D`。原始样本与输入哈希保存在本轮 scratch 的 `zcode-memory-optimization/plugin-memory-comparison.json`；转发进程样本和构建模式不一致的早期对照均已排除。
+
+未压缩 Node 与压缩 desktop bundle 的入口回归 2/2 通过，日志回归 25/25 通过；CLI 相关回归 226 通过、0 失败、1 项平台跳过。现有三个子进程测试的 `tsx` loader 保留 `file://` URL 后在 Windows 通过，避免盘符路径触发 `ERR_UNSUPPORTED_ESM_URL_SCHEME`。
+
+该内存结果只适用于最小插件的固定 Node 对照，不代表完整 MCP 插件、Electron 承载进程或已安装 4.0.4 的实际收益；没有按当前活跃插件数直接乘算整机节省量。
 
 ## 后续极限路线：可恢复 App Shell，而不是 SSR
 
